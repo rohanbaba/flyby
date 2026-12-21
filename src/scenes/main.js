@@ -1,6 +1,7 @@
-// Browser side of Flyby. The renderer calls window.flyby.setup(config) once,
-// then window.flyby.renderAt(seconds) for every frame. Everything on screen
-// is a pure function of time, so renders are exactly repeatable.
+// Browser side of Flyby: builds the scene for a list of flights and draws
+// any moment of the video with renderAt(seconds). Everything on screen is a
+// pure function of time, so renders are exactly repeatable. Used by both the
+// command line renderer (through window.flyby) and the web app.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -9,7 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LOOKS } from './looks.js';
 import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
 import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, lerpLon, clamp01 } from './geo.js';
-import { createHud } from './hud.js';
+import { createHud, FONTS } from './hud.js';
 import { buildMarker, orientMarker } from './markers.js';
 
 let state = null;
@@ -88,7 +89,17 @@ function flightShot(f, aspect) {
   return { lat: mid.lat, lon: mid.lon, dist };
 }
 
-export async function setup(config) {
+// Make sure the fonts used on the canvas are loaded before drawing.
+export async function loadFonts() {
+  await Promise.all(
+    ['700', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.display}`))
+      .concat(['400', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.body}`))),
+  );
+}
+
+// container: element the canvases go into (defaults to #stage).
+export async function setup(config, container = document.getElementById('stage')) {
+  destroy();
   const { width, height, flights, timeline, look: lookName, assetBase } = config;
   const look = LOOKS[lookName] || LOOKS.neon;
   const aspect = width / height;
@@ -98,7 +109,13 @@ export async function setup(config) {
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
   renderer.setClearColor(new THREE.Color(look.background), 1);
-  document.getElementById('stage').appendChild(renderer.domElement);
+  container.appendChild(renderer.domElement);
+  // Text layer on top of the 3D view.
+  const hudCanvas = document.createElement('canvas');
+  hudCanvas.width = width;
+  hudCanvas.height = height;
+  hudCanvas.className = 'flyby-hud';
+  container.appendChild(hudCanvas);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(aspect < 1 ? 50 : 35, aspect, 0.01, 200);
@@ -181,9 +198,10 @@ export async function setup(config) {
   composer.addPass(markerPass);
   composer.addPass(new OutputPass());
 
-  const hud = createHud(document.getElementById('hud'), config, look);
+  await loadFonts();
+  const hud = createHud(hudCanvas, config, look);
 
-  state = { renderer, scene, camera, composer, globe, arcs, airportDots, shots, opening, closing, timeline, flights, hud, aspect, pixelScale, tubeRadius };
+  state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
   // Draw one frame so shaders compile before timing starts.
   renderAt(0);
 }
@@ -308,4 +326,33 @@ export function renderAt(t) {
   s.composer.render();
 }
 
-window.flyby = { setup, renderAt };
+// Draw the current frame (3D view + text) into a 2D context, for recording.
+export function composite(ctx) {
+  ctx.drawImage(state.renderer.domElement, 0, 0);
+  ctx.drawImage(state.hudCanvas, 0, 0);
+}
+
+export function destroy() {
+  if (!state) return;
+  for (const sc of [state.scene, state.markerScene]) {
+    sc.traverse((o) => {
+      o.geometry?.dispose();
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      mats.forEach((m) => {
+        Object.values(m.uniforms || {}).forEach((u) => u.value?.isTexture && u.value.dispose());
+        m.map?.dispose();
+        m.dispose();
+      });
+    });
+  }
+  state.composer.dispose?.();
+  state.renderer.dispose();
+  state.renderer.forceContextLoss();
+  state.renderer.domElement.remove();
+  state.hudCanvas.remove();
+  state = null;
+}
+
+export const getDuration = () => state?.timeline.duration ?? 0;
+
+if (typeof window !== 'undefined') window.flyby = { setup, renderAt, composite, destroy };

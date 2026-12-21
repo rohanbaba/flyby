@@ -9,3 +9,6 @@ output/*
 node_modules/
 .DS_Store
 .env
+
+# Built web app
+site/

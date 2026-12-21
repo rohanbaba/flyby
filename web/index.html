@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flyby: your flights as a cinematic video</title>
+<meta name="description" content="Turn your flight history into a cinematic globe video. Runs entirely on your device.">
+<meta name="theme-color" content="#05070d">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="logo">FLYBY</div>
+  <div class="tag">Your flights as a cinematic video. Everything runs on your device; your data never leaves it.</div>
+</header>
+
+<main class="layout">
+  <section class="preview">
+    <div class="frame" id="frame">
+      <div class="stage" id="stage"></div>
+      <div class="empty" id="empty">
+        <p>Add your flights to begin</p>
+        <button class="btn primary" id="sampleBtn2">Try with sample flights</button>
+      </div>
+      <div class="busy" id="busy" hidden><div class="spinner"></div><span>Building the globe…</span></div>
+    </div>
+    <div class="transport">
+      <button class="icon" id="playBtn" aria-label="Play or pause">▶</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position">
+      <span class="time" id="time">0:00 / 0:00</span>
+    </div>
+    <div class="export">
+      <button class="btn primary big" id="exportBtn" disabled>Create video</button>
+      <div class="progress" id="progress" hidden><div class="bar"><div id="progressFill"></div></div><span id="progressText"></span></div>
+      <div class="result" id="result" hidden>
+        <a class="btn" id="downloadLink" download>Download</a>
+        <button class="btn" id="shareBtn" hidden>Share</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <details open>
+      <summary>1. Your flights</summary>
+      <label class="file">
+        <input type="file" id="fileInput" accept=".csv,text/csv">
+        <span>Choose CSV file</span>
+      </label>
+      <button class="link" id="sampleBtn">or use sample flights</button>
+      <p class="note" id="dataNote"></p>
+      <details class="help">
+        <summary>How do I get my flights?</summary>
+        <p><b>Flighty:</b> open Settings in the app and export your flights as CSV, then choose that file here.</p>
+        <p><b>Any spreadsheet:</b> columns <code>date</code>, <code>from</code>, <code>to</code> (airport codes like BOM, SFO), optionally <code>airline</code>, <code>flight</code> and <code>trip</code>. Save as CSV.</p>
+      </details>
+    </details>
+
+    <details open>
+      <summary>2. Which flights</summary>
+      <div class="row">
+        <label>Year<select id="year"></select></label>
+        <label>Trip<select id="trip"></select></label>
+      </div>
+      <div class="row">
+        <label>From<input type="date" id="fromDate"></label>
+        <label>To<input type="date" id="toDate"></label>
+      </div>
+      <label>Title<input type="text" id="title" placeholder="2026 in the air" maxlength="40"></label>
+    </details>
+
+    <details open>
+      <summary>3. Style</summary>
+      <div class="field">Look
+        <div class="seg" id="look">
+          <button data-v="neon" class="on">Neon</button><button data-v="aurum">Gold</button><button data-v="earth">Earth</button>
+        </div>
+      </div>
+      <div class="field">Flying
+        <div class="seg wrap" id="marker">
+          <button data-v="plane" class="on">Plane</button><button data-v="dot">Glow dot</button><button data-v="rocket">Rocket</button><button data-v="paper">Paper plane</button><button data-v="bird">Bird</button><button data-v="hero">Hero</button>
+        </div>
+      </div>
+      <div class="field">Size
+        <div class="seg wrap" id="format">
+          <button data-v="wide" class="on">Wide 16:9</button><button data-v="reel">Reel 9:16</button><button data-v="feed">Feed 4:5</button><button data-v="square">Square 1:1</button>
+        </div>
+      </div>
+      <div class="row">
+        <label>Quality<select id="quality"><option value="720">720p (faster)</option><option value="1080" selected>1080p</option></select></label>
+        <label>Max length<select id="maxLen"><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90" selected>90 s</option><option value="150">2.5 min</option></select></label>
+      </div>
+    </details>
+
+    <details open>
+      <summary>4. What to show</summary>
+      <div class="row">
+        <label>Place names<select id="names"><option value="city">City (Mumbai)</option><option value="airport">Airport name</option><option value="code">Code (BOM)</option></select></label>
+        <label>Units<select id="units"><option value="km">Kilometres</option><option value="mi">Miles</option></select></label>
+      </div>
+      <div class="checks" id="checks"></div>
+    </details>
+
+    <p class="foot">Open source on <a href="https://github.com/rohanbaba/flyby">GitHub</a>. Airport data: OurAirports. Earth imagery: NASA.</p>
+  </aside>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

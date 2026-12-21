@@ -18,6 +18,8 @@ import { chromium } from 'playwright';
 import { parseFlights, filterFlights, summarize } from '../ingest/flights.js';
 import { buildTimeline } from '../scenes/timeline.js';
 import { LOOKS } from '../scenes/looks.js';
+import { DEFAULT_SHOW, SHOW_LABELS } from '../scenes/options.js';
+import { frameSize } from '../scenes/formats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -41,6 +43,14 @@ Options:
   --max <seconds>     target maximum length (default 90)
   --out <file>        output path (default output/flyby-<look>-<format>.mp4)
   --stills <t,t,...>  render PNG frames at these times (seconds) instead of a video
+
+What's on screen:
+  --show <items>      turn items on, comma separated
+  --hide <items>      turn items off, comma separated
+                      items: ${Object.keys(SHOW_LABELS).join(', ')}
+                      (on by default: all except date)
+  --names <style>     route names: city (Mumbai) | airport (full name) | code (BOM)
+  --units <unit>      km | mi
 `;
 
 const { values: args } = parseArgs({
@@ -50,6 +60,7 @@ const { values: args } = parseArgs({
     format: { type: 'string', default: 'wide' }, size: { type: 'string' }, height: { type: 'string', default: '1080' },
     fps: { type: 'string', default: '30' }, max: { type: 'string', default: '90' },
     out: { type: 'string' }, stills: { type: 'string' }, help: { type: 'boolean' },
+    show: { type: 'string' }, hide: { type: 'string' }, names: { type: 'string' }, units: { type: 'string' },
   },
 });
 if (args.help || !args.input) {
@@ -59,6 +70,25 @@ if (args.help || !args.input) {
 const MARKER_NAMES = ['plane', 'dot', 'rocket', 'paper', 'bird', 'hero'];
 if (!MARKER_NAMES.includes(args.marker)) throw new Error(`Unknown marker "${args.marker}". Try: ${MARKER_NAMES.join(', ')}`);
 if (!LOOKS[args.look]) throw new Error(`Unknown look "${args.look}". Try: ${Object.keys(LOOKS).join(', ')}`);
+
+// ---- What to show ----------------------------------------------------------
+const ALIASES = { dates: 'date', flight: 'flightNumber', 'flight-number': 'flightNumber', flightnumber: 'flightNumber', code: 'codes', label: 'labels', bar: 'progress', totals: 'stats' };
+const show = { ...DEFAULT_SHOW };
+for (const [list, on] of [[args.show, true], [args.hide, false]]) {
+  for (let item of (list || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    item = ALIASES[item.toLowerCase()] || item;
+    if (!(item in SHOW_LABELS)) throw new Error(`Unknown item "${item}". Try: ${Object.keys(SHOW_LABELS).join(', ')}`);
+    show[item] = on;
+  }
+}
+if (args.names) {
+  if (!['city', 'airport', 'code'].includes(args.names)) throw new Error('--names must be city, airport or code');
+  show.names = args.names;
+}
+if (args.units) {
+  if (!['km', 'mi'].includes(args.units)) throw new Error('--units must be km or mi');
+  show.units = args.units;
+}
 
 // ---- Data -----------------------------------------------------------------
 const airports = JSON.parse(await readFile(path.join(ROOT, 'data/generated/airports.json'), 'utf8'));
@@ -76,21 +106,7 @@ const timeline = buildTimeline(flights, { maxDuration: +args.max });
 console.log(`${flights.length} flights, ${summary.km.toLocaleString()} km, video ${timeline.duration.toFixed(1)}s`);
 
 // ---- Frame size -----------------------------------------------------------
-const PRESETS = { wide: '16:9', youtube: '16:9', reel: '9:16', story: '9:16', tiktok: '9:16', shorts: '9:16', feed: '4:5', portrait: '4:5', square: '1:1' };
-const even = (n) => Math.round(n / 2) * 2; // video encoders need even sizes
-let width, height;
-if (args.size) {
-  const m = args.size.match(/^(\d+)x(\d+)$/i);
-  if (!m) throw new Error('--size must look like 1080x1920');
-  [width, height] = [even(+m[1]), even(+m[2])];
-} else {
-  const ratio = PRESETS[args.format] || args.format;
-  const [rw, rh] = ratio.split(':').map(Number);
-  if (!rw || !rh) throw new Error(`Unknown format "${args.format}". Try: ${Object.keys(PRESETS).join(', ')} or a ratio like 4:5`);
-  const short = +args.height;
-  // The short side gets --height pixels, e.g. 1920x1080 or 1080x1920.
-  [width, height] = rw >= rh ? [even((short * rw) / rh), short] : [short, even((short * rh) / rw)];
-}
+const [width, height] = frameSize(args.format, +args.height, args.size);
 
 // ---- Serve the scene ------------------------------------------------------
 const bundle = await esbuild.build({
@@ -136,14 +152,13 @@ const landDots = args.look && LOOKS[args.look].globe === 'dots'
   : [];
 // Send only what the page needs.
 const slim = flights.map((f) => ({
-  from: f.from, to: f.to, km: f.km, airline: f.airline, flight: f.flight,
+  date: f.date, from: f.from, to: f.to, km: f.km, airline: f.airline, flight: f.flight,
   fromAirport: { lat: f.fromAirport.lat, lon: f.fromAirport.lon, city: f.fromAirport.city, name: f.fromAirport.name, cc: f.fromAirport.cc },
   toAirport: { lat: f.toAirport.lat, lon: f.toAirport.lon, city: f.toAirport.city, name: f.toAirport.name, cc: f.toAirport.cc },
 }));
 await page.evaluate(async (cfg) => {
-  await document.fonts.ready;
   await window.flyby.setup(cfg);
-}, { width, height, look: args.look, marker: args.marker, flights: slim, timeline, summary, title, subtitle, landDots, assetBase: '/assets/earth' });
+}, { width, height, look: args.look, marker: args.marker, show, flights: slim, timeline, summary, title, subtitle, landDots, assetBase: '/assets/earth' });
 
 const fmtName = args.size || `${args.format.replace(':', 'x')}`;
 await mkdir(path.join(ROOT, 'output'), { recursive: true });
