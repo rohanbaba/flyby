@@ -7,6 +7,12 @@ lets you pick a year, a date range or a trip, and renders a video: a 3D globe,
 glowing routes drawing themselves flight by flight, a camera that follows each
 journey, and a closing summary of how far you went.
 
+## Try it in your browser
+
+**https://rohanbaba.github.io/flyby/** works on desktop, Android and iPhone.
+Load your CSV, pick your flights and a style, preview it live, then tap
+*Create video*. The video is made on your device; your data is never uploaded.
+
 ## Looks
 
 | Look    | Style                                                         |
@@ -18,7 +24,12 @@ journey, and a closing summary of how far you went.
 Pick what flies along each route with `--marker`: `plane` (default), `dot`,
 `rocket`, `paper` (paper plane), `bird` or `hero` (a caped flying hero).
 
-## Quick start
+Choose what appears on screen with `--show` and `--hide` (brand, title,
+counter, codes, date, distance, airline, flightNumber, progress, labels,
+stats, summary), `--names city|airport|code` and `--units km|mi`. For example
+`--show date --hide airline --names code`.
+
+## Command line quick start
 
 Needs Node.js 20+ and ffmpeg.
 
