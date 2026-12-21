@@ -1,0 +1,11 @@
+# Personal flight data never goes in the public repo
+data/private/*
+!data/private/README.md
+
+# Rendered videos
+output/*
+!output/.gitkeep
+
+node_modules/
+.DS_Store
+.env

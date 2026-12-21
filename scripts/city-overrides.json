@@ -1,0 +1,17 @@
+{
+  "_note": "Friendly city names for airports whose official municipality is a suburb. Add more as needed.",
+  "GOI": "Goa", "GOX": "Goa", "ATH": "Athens", "NRT": "Tokyo", "HND": "Tokyo", "IAD": "Washington", "DCA": "Washington",
+  "MXP": "Milan", "LIN": "Milan", "BGY": "Milan", "TPE": "Taipei", "KUL": "Kuala Lumpur", "FRA": "Frankfurt",
+  "STN": "London", "LTN": "London", "LCY": "London", "DFW": "Dallas", "DAL": "Dallas", "EWR": "Newark",
+  "ICN": "Seoul", "GMP": "Seoul", "BER": "Berlin", "VIE": "Vienna", "CPH": "Copenhagen", "OSL": "Oslo",
+  "ARN": "Stockholm", "HEL": "Helsinki", "DUB": "Dublin", "BRU": "Brussels", "LIS": "Lisbon", "OPO": "Porto",
+  "GVA": "Geneva", "NCE": "Nice", "ORY": "Paris", "CDG": "Paris", "BVA": "Paris", "SAW": "Istanbul",
+  "MCO": "Orlando", "IAH": "Houston", "SJC": "San Jose", "OAK": "Oakland", "PHX": "Phoenix", "LAS": "Las Vegas",
+  "YVR": "Vancouver", "YUL": "Montreal", "HYD": "Hyderabad", "COK": "Kochi", "TRV": "Thiruvananthapuram",
+  "DMK": "Bangkok", "BKK": "Bangkok", "CTS": "Sapporo", "KIX": "Osaka", "ITM": "Osaka", "NGO": "Nagoya",
+  "SYD": "Sydney", "PVG": "Shanghai", "SHA": "Shanghai", "PKX": "Beijing", "CAN": "Guangzhou", "SZX": "Shenzhen",
+  "MNL": "Manila", "EZE": "Buenos Aires", "AEP": "Buenos Aires", "GIG": "Rio de Janeiro", "SDU": "Rio de Janeiro",
+  "AUH": "Abu Dhabi", "SHJ": "Sharjah", "DWC": "Dubai", "RUH": "Riyadh", "JED": "Jeddah", "MLE": "Malé",
+  "CMB": "Colombo", "KTM": "Kathmandu", "DAC": "Dhaka", "NBO": "Nairobi", "ADD": "Addis Ababa", "CPT": "Cape Town",
+  "DEL": "Delhi", "MEX": "Mexico City", "CUN": "Cancún", "SEA": "Seattle", "MSP": "Minneapolis", "DTW": "Detroit"
+}

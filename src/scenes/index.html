@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: 'Inter'; font-weight: 400; src: url('/node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 500; src: url('/node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 600; src: url('/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Grotesk'; font-weight: 500; src: url('/node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Grotesk'; font-weight: 700; src: url('/node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2') format('woff2'); }
+
+html, body { margin: 0; overflow: hidden; background: #000; }
+/* 1rem = 1/54 of the frame height, so text scales with the video size. */
+html { font-size: calc(100vh / 54); }
+#stage, #hud { position: fixed; inset: 0; }
+#stage canvas { display: block; }
+#hud { color: #f4f7fb; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; pointer-events: none; }
+#hud > div { position: absolute; }
+
+.vignette { --fade: 0; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55) 100%),
+              rgba(0,0,0,var(--fade)); }
+
+.brand { top: 3.2rem; left: 3.6rem; display: flex; align-items: baseline; gap: 1.1rem; }
+.brand .mark { font-family: 'Grotesk'; font-weight: 700; letter-spacing: .35em; font-size: .85rem; color: var(--accent); }
+.brand .title { font-size: .85rem; letter-spacing: .22em; text-transform: uppercase; opacity: .7; }
+
+.intro { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.intro .kicker, .outro .kicker { font-family: 'Grotesk'; font-weight: 700; letter-spacing: .5em; font-size: 1rem; color: var(--accent); margin-bottom: 1.4rem; text-transform: uppercase; }
+.intro .big { font-family: 'Grotesk'; font-weight: 700; font-size: 5.2rem; letter-spacing: -.02em; line-height: 1; text-shadow: 0 0 3rem rgba(0,0,0,.6); }
+.intro .sub { margin-top: 1.6rem; font-size: 1.15rem; letter-spacing: .3em; text-transform: uppercase; opacity: .75; }
+
+.card { left: 3.6rem; bottom: 3.6rem; width: 46rem; }
+.card .index { font-family: 'Grotesk'; font-weight: 500; font-size: .9rem; letter-spacing: .3em; color: var(--accent); margin-bottom: .7rem; }
+.card .route { font-family: 'Grotesk'; font-weight: 700; font-size: 3.1rem; line-height: 1.05; letter-spacing: -.01em; text-shadow: 0 0 2rem rgba(0,0,0,.7); }
+.card .route i { font-style: normal; color: var(--accent); margin: 0 .9rem; font-weight: 500; }
+.card .meta { margin-top: .9rem; font-size: 1rem; letter-spacing: .12em; opacity: .75; white-space: pre; }
+.card .bar { margin-top: 1.3rem; height: .14rem; width: 18rem; background: rgba(255,255,255,.15); }
+.card .bar .fill { position: static; height: 100%; background: var(--accent); box-shadow: 0 0 .8rem var(--accent); }
+
+.stats { right: 3.6rem; bottom: 3.6rem; display: flex; gap: 3rem; text-align: right; }
+.stat b { display: block; font-family: 'Grotesk'; font-weight: 500; font-size: 2.1rem; font-variant-numeric: tabular-nums; }
+.stat span { font-size: .72rem; letter-spacing: .3em; opacity: .6; }
+
+.label { transform: translate(1.1rem, -50%); white-space: nowrap; text-shadow: 0 0 1rem rgba(0,0,0,.9); }
+.label b { font-family: 'Grotesk'; font-weight: 500; font-size: 1.15rem; margin-right: .6rem; }
+.label span { font-size: .8rem; letter-spacing: .2em; color: var(--accent); }
+
+.outro { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,.55) 0%, rgba(0,0,0,.15) 60%, transparent 80%); }
+.outro .headline { font-family: 'Grotesk'; font-weight: 700; font-size: 4.2rem; letter-spacing: -.02em; }
+.outro .grid { display: flex; gap: 3.6rem; margin-top: 3rem; }
+.outro .item b { display: block; font-family: 'Grotesk'; font-weight: 500; font-size: 2.8rem; color: var(--accent); }
+.outro .item span { font-size: .85rem; letter-spacing: .25em; text-transform: uppercase; opacity: .7; }
+.outro .footer { margin-top: 4rem; font-size: .8rem; letter-spacing: .45em; text-transform: uppercase; opacity: .45; }
+
+/* Portrait (9:16): stack things vertically. */
+@media (max-aspect-ratio: 1/1) {
+  html { font-size: calc(100vw / 34); }
+  .card { left: 2.4rem; right: 2.4rem; width: auto; bottom: 14rem; }
+  .card .route { font-size: 2.6rem; }
+  .card .meta { white-space: normal; }
+  .stats { left: 2.4rem; right: 2.4rem; bottom: 4.5rem; justify-content: space-between; text-align: left; }
+  .brand { left: 2.4rem; top: 4rem; }
+  .intro .big { font-size: 4rem; }
+  .outro .headline { font-size: 3rem; padding: 0 2rem; }
+  .outro .grid { flex-wrap: wrap; justify-content: center; gap: 2.4rem 3rem; padding: 0 2rem; }
+}
+/* Instagram feed (4:5) and similar: less height, so tighter spacing. */
+@media (max-aspect-ratio: 1/1) and (min-aspect-ratio: 7/10) {
+  .card { bottom: 9.5rem; }
+  .card .route { font-size: 2.2rem; }
+  .stats { bottom: 2.8rem; }
+  .brand { top: 2.6rem; }
+}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud"></div>
+<script src="/__bundle.js"></script>
+</body>
+</html>

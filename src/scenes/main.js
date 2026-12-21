@@ -1,0 +1,311 @@
+// Browser side of Flyby. The renderer calls window.flyby.setup(config) once,
+// then window.flyby.renderAt(seconds) for every frame. Everything on screen
+// is a pure function of time, so renders are exactly repeatable.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { LOOKS } from './looks.js';
+import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
+import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, lerpLon, clamp01 } from './geo.js';
+import { createHud } from './hud.js';
+import { buildMarker, orientMarker } from './markers.js';
+
+let state = null;
+
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.15, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.4, 'rgba(255,255,255,0.18)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+function arcMaterial(look) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uHead: { value: 0 },
+      uActive: { value: 0 },
+      uDim: { value: 0.22 },
+      uA: { value: new THREE.Color(look.arcStart) },
+      uB: { value: new THREE.Color(look.arcEnd) },
+    },
+    vertexShader: /* glsl */ `
+      varying float vU;
+      void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uHead, uActive, uDim; uniform vec3 uA, uB; varying float vU;
+      void main() {
+        if (vU > uHead) discard;
+        // Bright comet tail behind the head while flying, then a calm trail.
+        float tail = smoothstep(uHead - 0.45, uHead, vU);
+        float k = mix(uDim, 1.6, tail * uActive);
+        vec3 c = mix(uA, uB, pow(vU, 1.5) * 0.6 + tail * 0.4 * uActive);
+        gl_FragColor = vec4(c * k, 1.0);
+      }`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+}
+
+function ringMesh(look) {
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(0.8, 1.0, 64),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(look.ring),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  return m;
+}
+
+function placeOnSurface(obj, lat, lon, r = 1.003) {
+  const p = latLonToVec3(lat, lon, r);
+  obj.position.copy(p);
+  obj.lookAt(p.clone().multiplyScalar(2));
+}
+
+// Where the camera should be to frame one flight.
+function flightShot(f, aspect) {
+  const mid = routeMidpoint(f.fromAirport, f.toAirport);
+  const a = latLonToVec3(f.fromAirport.lat, f.fromAirport.lon);
+  const b = latLonToVec3(f.toAirport.lat, f.toAirport.lon);
+  const angle = a.angleTo(b);
+  let dist = 1.75 + 1.25 * angle + 0.35 * Math.sqrt(angle);
+  if (aspect < 1) dist *= 1.0 + 0.5 * (1 - aspect);
+  return { lat: mid.lat, lon: mid.lon, dist };
+}
+
+export async function setup(config) {
+  const { width, height, flights, timeline, look: lookName, assetBase } = config;
+  const look = LOOKS[lookName] || LOOKS.neon;
+  const aspect = width / height;
+  const pixelScale = height / 1080;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height);
+  renderer.setClearColor(new THREE.Color(look.background), 1);
+  document.getElementById('stage').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(aspect < 1 ? 50 : 35, aspect, 0.01, 200);
+  // Tall formats: lift the globe into the upper part of the frame, leaving
+  // the lower part for the flight card and stats.
+  if (aspect < 1) camera.setViewOffset(width, height, 0, height * 0.18 * (1 - aspect) / 0.44, width, height);
+
+  const globe =
+    look.globe === 'realistic'
+      ? await buildRealisticGlobe(look, assetBase, pixelScale)
+      : buildDotGlobe(look, config.landDots, pixelScale);
+  scene.add(globe.group);
+
+  // Markers live in their own scene, drawn after the bloom pass so their
+  // shapes stay crisp instead of dissolving into glow.
+  const markerScene = new THREE.Scene();
+  const glow = glowTexture();
+  const tubeRadius = look.globe === 'realistic' ? 0.0042 : 0.0032;
+  const arcs = flights.map((f) => {
+    const { points, angle } = arcPoints(f.fromAirport, f.toAirport);
+    const curve = new THREE.CatmullRomCurve3(points);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 200, tubeRadius, 8, false), arcMaterial(look));
+    scene.add(mesh);
+    const head = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.head), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+    );
+    head.visible = false;
+    scene.add(head);
+    const marker = buildMarker(config.marker || 'plane', look);
+    if (marker) {
+      marker.visible = false;
+      markerScene.add(marker);
+    }
+    const depRing = ringMesh(look);
+    const arrRing = ringMesh(look);
+    placeOnSurface(depRing, f.fromAirport.lat, f.fromAirport.lon);
+    placeOnSurface(arrRing, f.toAirport.lat, f.toAirport.lon);
+    scene.add(depRing, arrRing);
+    return { f, curve, mesh, head, marker, depRing, arrRing, angle };
+  });
+
+  // A small glowing dot on every airport, shown once it has been visited.
+  const airportDots = new Map();
+  for (const f of flights) {
+    for (const [code, ap] of [[f.from, f.fromAirport], [f.to, f.toAirport]]) {
+      if (airportDots.has(code)) continue;
+      const s = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.ring), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }),
+      );
+      s.position.copy(latLonToVec3(ap.lat, ap.lon, 1.004));
+      s.scale.setScalar(0.035);
+      scene.add(s);
+      airportDots.set(code, { sprite: s, firstSeen: Infinity, ap });
+    }
+  }
+  timeline.segments.forEach((seg) => {
+    const f = flights[seg.index];
+    const d = airportDots.get(f.from);
+    d.firstSeen = Math.min(d.firstSeen, seg.start);
+    const e = airportDots.get(f.to);
+    e.firstSeen = Math.min(e.firstSeen, seg.start + (seg.end - seg.start) * 0.85);
+  });
+
+  // Camera keyframes: one per flight, plus an opening and a closing shot.
+  const shots = flights.map((f) => flightShot(f, aspect));
+  const centroid = vec3ToLatLon(
+    flights.reduce((acc, f) => acc.add(latLonToVec3(f.fromAirport.lat, f.fromAirport.lon)).add(latLonToVec3(f.toAirport.lat, f.toAirport.lon)), new THREE.Vector3()),
+  );
+  const far = aspect < 1 ? 4.9 : 4.3;
+  const opening = { lat: (shots[0]?.lat ?? 20) * 0.5 + 8, lon: (shots[0]?.lon ?? 0) - 55, dist: far + 1.6 };
+  const closing = { lat: centroid.lat * 0.6, lon: centroid.lon, dist: far };
+
+  const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(1);
+  composer.setSize(width, height);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), look.bloom.strength, look.bloom.radius, look.bloom.threshold));
+  const markerPass = new RenderPass(markerScene, camera);
+  markerPass.clear = false;
+  composer.addPass(markerPass);
+  composer.addPass(new OutputPass());
+
+  const hud = createHud(document.getElementById('hud'), config, look);
+
+  state = { renderer, scene, camera, composer, globe, arcs, airportDots, shots, opening, closing, timeline, flights, hud, aspect, pixelScale, tubeRadius };
+  // Draw one frame so shaders compile before timing starts.
+  renderAt(0);
+}
+
+// Camera position for time t, as {lat, lon, dist}.
+function cameraAt(t) {
+  const { shots, opening, closing, timeline } = state;
+  const segs = timeline.segments;
+  if (!segs.length) return opening;
+
+  if (t < timeline.intro) {
+    // Slow drift in from deep space toward the first flight.
+    const p = ease.inOutSine(span(t, 0, timeline.intro));
+    const start = { ...opening, dist: opening.dist + 2.5, lon: opening.lon - 25 };
+    return { lat: lerp(start.lat, opening.lat, p), lon: lerpLon(start.lon, opening.lon, p), dist: lerp(start.dist, opening.dist, p) };
+  }
+
+  const blend = (a, b, p, swoop) => {
+    const e = ease.inOutCubic(p);
+    const gap = latLonToVec3(a.lat, a.lon).angleTo(latLonToVec3(b.lat, b.lon));
+    // Pull back in the middle of long camera moves, like a crane shot.
+    const peak = Math.max(a.dist, b.dist) + swoop * gap;
+    const d = (1 - e) * (1 - e) * a.dist + 2 * e * (1 - e) * peak + e * e * b.dist;
+    return { lat: lerp(a.lat, b.lat, e), lon: lerpLon(a.lon, b.lon, e), dist: d };
+  };
+
+  if (t >= timeline.flightsEnd) {
+    const last = shots[shots.length - 1];
+    const p = span(t, timeline.flightsEnd, timeline.flightsEnd + 2.6);
+    const c = blend(last, closing, p, 0.4);
+    c.lon += (t - timeline.flightsEnd) * 3.5; // slow turn while the summary shows
+    return c;
+  }
+
+  const i = segs.findIndex((s) => t < s.end);
+  const seg = segs[i];
+  const prev = i === 0 ? opening : shots[i - 1];
+  const dur = seg.end - seg.start;
+  const moveTime = Math.min(dur * 0.42, 1.6);
+  const p = span(t, seg.start, seg.start + moveTime);
+  const c = blend(prev, shots[i], p, 0.55);
+  // Gentle drift so the frame never sits still.
+  const drift = (t - seg.start) / dur;
+  c.lon += drift * 2.0;
+  c.dist *= 1 - 0.04 * drift;
+  return c;
+}
+
+export function renderAt(t) {
+  const s = state;
+  const cam = cameraAt(t);
+  // Sit a little south of the target and look slightly above the surface,
+  // so the curve of the Earth reads as a horizon.
+  // Close shots aim right at the route; wide shots aim nearer the center.
+  const closeness = clamp01((cam.dist - 1.7) / 2.2);
+  const tilt = (s.aspect < 1 ? 14 : 18) * (0.45 + 0.55 * closeness);
+  const camLat = Math.max(-80, Math.min(80, cam.lat - tilt));
+  s.camera.position.copy(latLonToVec3(camLat, cam.lon, cam.dist));
+  const look = latLonToVec3(cam.lat, cam.lon, lerp(0.95, 0.35, closeness));
+  s.camera.up.set(0, 1, 0);
+  s.camera.lookAt(look);
+  s.globe.update(t, s.camera);
+
+  const segs = s.timeline.segments;
+  const camDir = s.camera.position.clone().normalize();
+  let active = null;
+
+  s.arcs.forEach((arc, i) => {
+    const seg = segs[i];
+    const dur = seg.end - seg.start;
+    const flyStart = seg.start + Math.min(dur * 0.22, 0.8);
+    const flyEnd = seg.end - Math.min(dur * 0.12, 0.35);
+    const fly = ease.inOutSine(span(t, flyStart, flyEnd));
+    const u = arc.mesh.material.uniforms;
+    u.uHead.value = t < flyStart ? 0 : fly;
+    // Bright while flying, settling to a calm glow afterwards.
+    const settle = span(t, flyEnd, flyEnd + 1.2);
+    u.uActive.value = t < flyStart ? 0 : 1 - settle;
+    // In the finale every route lights up again.
+    const finale = span(t, s.timeline.flightsEnd + 1.2, s.timeline.flightsEnd + 3.2);
+    u.uDim.value = 0.22 + 0.2 * ease.outCubic(finale);
+
+    const flying = t >= flyStart && t <= flyEnd;
+    arc.head.visible = flying;
+    if (arc.marker) arc.marker.visible = flying;
+    if (flying) {
+      const at = Math.min(Math.max(fly, 0.001), 0.999);
+      const pos = arc.curve.getPointAt(at);
+      arc.head.position.copy(pos);
+      const camDist = s.camera.position.distanceTo(pos);
+      if (arc.marker) {
+        // Keep the marker a steady size on screen, and fade it in and out
+        // at take-off and landing.
+        const grow = Math.min(span(fly, 0, 0.08), 1 - span(fly, 0.92, 1));
+        orientMarker(arc.marker, pos, arc.curve.getTangentAt(at), 0.05 * camDist * (s.aspect < 1 ? 1.25 : 1) * (0.4 + 0.6 * grow));
+        arc.head.scale.setScalar(0.03 * camDist);
+        arc.head.position.copy(arc.curve.getPointAt(Math.max(at - 0.012, 0)));
+      } else {
+        arc.head.scale.setScalar(0.07 * Math.min(1, 0.55 + arc.angle));
+      }
+    }
+
+    const pulse = (ring, at, size) => {
+      const p = span(t, at, at + 1.1);
+      ring.material.opacity = p > 0 && p < 1 ? (1 - p) * 0.9 : 0;
+      ring.scale.setScalar(0.005 + size * ease.outExpo(p));
+    };
+    const ringSize = 0.025 + 0.03 * Math.min(1, arc.angle);
+    pulse(arc.depRing, flyStart - 0.1, ringSize);
+    pulse(arc.arrRing, flyEnd - 0.05, ringSize * 1.3);
+
+    if (t >= seg.start && t < seg.end) active = { arc, seg, fly, flyStart, flyEnd };
+  });
+
+  s.airportDots.forEach((d) => {
+    const on = span(t, d.firstSeen, d.firstSeen + 0.4);
+    const facing = d.sprite.position.clone().normalize().dot(camDir);
+    d.sprite.material.opacity = on * clamp01(facing * 3);
+  });
+
+  s.hud.update(t, active, s.camera, s.pixelScale);
+  s.composer.render();
+}
+
+window.flyby = { setup, renderAt };
