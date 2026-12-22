@@ -132,6 +132,174 @@ export function createHud(canvas, config, look, logo = null) {
     return [al, flight].filter(Boolean).join(' ');
   }
 
+  // Where everything on a flight's card goes. Worked out once per flight.
+  const cardW = portrait ? W - pad - padR : Math.min(46 * rem, W * 0.55);
+  const cityOf = (i, end) => placeName(flights[i][`${end}Airport`], flights[i][end]);
+  const cards = [];
+  function card(i) {
+    if (cards[i]) return cards[i];
+    const f = flights[i];
+    const [left, right] = [cityOf(i, 'from'), cityOf(i, 'to')];
+    const size = fit(`${left} → ${right}`, (portrait ? (feed ? 2.2 : 2.6) : 3.1) * rem, cardW, 700, FONTS.display);
+    ctx.font = `700 ${size}px ${FONTS.display}`;
+    const arrowX = pad + measure(left, size) + 0.3 * size;
+    ctx.font = `500 ${size}px ${FONTS.display}`;
+    const rightX = arrowX + measure('→', size) + 0.3 * size;
+    // The details line, in parts, so only the parts that differ have to change.
+    const parts = [
+      ['codes', show.codes && show.names !== 'code' && `${f.from} → ${f.to}`],
+      ['date', show.date && fmtDate(f.date)],
+      ['distance', show.distance && `${fmt(dist(f.km))} ${units}`],
+      ['airline', airlineLine(f)],
+    ].filter(([, str]) => str).map(([kind, str]) => ({ kind, str }));
+    const SEP = '   ·   ';
+    const meta = parts.map((x) => x.str).join(SEP);
+    const metaSize = meta ? fit(meta, rem, cardW, 400, FONTS.body, 0.12) : 0;
+    ctx.font = `400 ${metaSize}px ${FONTS.body}`;
+    let x = pad;
+    for (const part of parts) {
+      part.x = x;
+      x += measure(part.str, metaSize, 0.12) + measure(SEP, metaSize, 0.12) + 0.24 * metaSize;
+    }
+    const sepBack = 0.5 * (measure(SEP, metaSize, 0.12) + 0.24 * metaSize) + 0.15 * metaSize; // from a part back to its dot
+    return (cards[i] = { left, right, size, arrowX, rightX, parts, metaSize, sepBack, metaH: meta ? metaSize + 0.9 * rem : 0 });
+  }
+
+  // ---- names on the globe ---------------------------------------------------
+  // Both ends of the current flight are named, and places already visited stay
+  // named, more quietly. Which names show, and when, is planned for the whole
+  // video in advance: judged frame by frame they would flicker as the globe
+  // turns. A name that leaves stays away for a while, and every change fades.
+  const LABEL = 1.15 * rem;
+  const STEP = 0.1; // seconds between looks ahead
+  const SHORTEST = 1.2; // a name shows at least this long
+  const AWAY = 2.5; // and once gone, stays gone at least this long
+  const FADE = 0.35;
+  let places = null;
+
+  function planLabels(arcs, aim, taken) {
+    const found = new Map();
+    const at = (arc, end) => {
+      const code = arc.f[end];
+      const ap = arc.f[`${end}Airport`];
+      const name = ap.city || ap.name;
+      const pos = arc.curve.getPointAt(end === 'from' ? 0 : 1);
+      // Airports of one city share one name, which moves to the one in use:
+      // landing at Osaka ITM and leaving from KIX never says Osaka twice.
+      // A flight between the two needs both names.
+      const within = arc.f.fromAirport.city && arc.f.fromAirport.city === arc.f.toAirport.city;
+      let pl = found.get(code) || (!within && [...found.values()].find((q) => q.name === name && q.pos.angleTo(pos) < 0.025));
+      if (!pl) {
+        ctx.font = `500 ${LABEL}px ${FONTS.display}`;
+        pl = { name, pos, nameW: measure(name, LABEL), visits: 0, votes: 0, states: [], fits: [], runs: [] };
+      }
+      found.set(code, pl);
+      ctx.font = `400 ${0.8 * rem}px ${FONTS.body}`;
+      pl.airport = { code, pos, codeW: show.codes ? 0.6 * rem + measure(code, 0.8 * rem, 0.2) : 0 };
+      return pl;
+    };
+    // Each name keeps to one side of its airport for the whole video.
+    const follow = timeline.camera === 'follow';
+    const vote = (arc, end) => {
+      if (follow) {
+        // Out of the plane's way: below when it leaves northward or arrives
+        // from the north, else above.
+        const y = arc.curve.getPointAt(end === 'from' ? 0 : 1).normalize().y;
+        return arc.curve.getPointAt(end === 'from' ? 0.1 : 0.9).normalize().y >= y ? 1 : -1;
+      }
+      // On short hops along a line of latitude the western name goes left, or
+      // it would run into the eastern one.
+      const { fromAirport: a, toAirport: b } = arc.f;
+      const east = ((b.lon - a.lon + 540) % 360) - 180;
+      const flat = Math.abs(b.lat - a.lat) < 0.5 * Math.abs(east) * Math.cos((a.lat * Math.PI) / 180);
+      if (arc.angle >= 0.15 || !flat) return 0;
+      return (end === 'from') === east > 0 ? 1 : -1;
+    };
+    arcs.forEach((arc, i) => {
+      const ends = [at(arc, 'from'), at(arc, 'to')];
+      ends.forEach((pl, k) => {
+        pl.visits++;
+        pl.votes += vote(arc, k ? 'to' : 'from');
+      });
+      for (const pl of new Set(found.values())) {
+        // rank: who gets the spot when two names would overlap.
+        const k = ends.indexOf(pl);
+        pl.states[i] = { level: k >= 0 ? 1 : 0.5, rank: k >= 0 ? 1000 - k : pl.visits, ...pl.airport };
+      }
+    });
+    const all = [...new Set(found.values())];
+    for (const pl of all) pl.side = follow ? (pl.votes >= 0 ? 'below' : 'above') : pl.votes > 0 ? 'left' : 'right';
+
+    // Look ahead: where does each name fit, moment by moment?
+    const steps = Math.ceil((timeline.flightsEnd - timeline.intro) / STEP);
+    let i = 0;
+    for (let n = 0; n <= steps; n++) {
+      const t = Math.min(timeline.intro + n * STEP, timeline.flightsEnd - 1e-4);
+      while (i < segs.length - 1 && t >= segs[i].end) i++;
+      const camera = aim(t);
+      const placed = [];
+      for (const pl of all.filter((q) => q.states[i]).sort((a, b) => b.states[i].rank - a.states[i].rank)) {
+        const p = project(pl.states[i].pos, camera);
+        if (p.facing < 0.15 || Math.min(p.x, W - p.x, p.y, H - p.y) < rem) continue;
+        const box = labelBox(pl, p, pl.states[i].level === 1 ? pl.states[i].codeW : 0);
+        const hit = (b, gap) => box.x < b.x + b.w + gap && box.x + box.w > b.x - gap && box.y - 0.8 * rem < b.y + b.h + gap && box.y + 0.8 * rem > b.y - gap;
+        if (taken.some((b) => hit(b, 0.2 * rem)) || placed.some((b) => hit(b, 0.1 * rem))) continue;
+        placed.push({ x: box.x, y: box.y - 0.8 * rem, w: box.w, h: 1.6 * rem });
+        pl.fits[n] = pl.states[i].level === 1 ? 3 : 1; // counts for more during its own flights
+      }
+    }
+    // Keep the best stretches of each name and drop the ones in between.
+    for (const pl of all) {
+      const runs = [];
+      for (let n = 0; n <= steps; n++) {
+        if (!pl.fits[n]) continue;
+        if (!pl.fits[n - 1]) runs.push({ from: timeline.intro + n * STEP, to: 0, score: 0 });
+        const run = runs[runs.length - 1];
+        run.to = timeline.intro + n * STEP;
+        run.score += pl.fits[n];
+      }
+      for (const run of runs.sort((a, b) => b.score - a.score)) {
+        if (run.to - run.from >= SHORTEST && pl.runs.every((o) => run.from - o.to >= AWAY || o.from - run.to >= AWAY)) pl.runs.push(run);
+      }
+    }
+    places = all;
+  }
+
+  function labelBox(pl, p, codeW) {
+    const w = pl.nameW + codeW;
+    const gap = 1.1 * rem;
+    // Near the frame's edge a name stops there and slips underneath, because
+    // jumping to the other side would show.
+    const left = pl.side === 'left';
+    const over = left ? pad - (p.x - gap - w) : p.x + gap + w - (W - pad);
+    const x = left ? p.x - gap - w + Math.max(0, over) : p.x + gap - Math.max(0, over);
+    const dy = pl.side === 'below' ? 4 : pl.side === 'above' ? -4 : 2.4 * clamp01(over / (2.5 * rem));
+    return { x, y: p.y + dy * rem, w };
+  }
+
+  function drawLabels(t, i, camera, live) {
+    const seg = segs[i];
+    const p = ease.inOutSine(span(t, seg.start, seg.start + Math.min(0.5, (seg.end - seg.start) * 0.36)));
+    const onDark = look.lightLabels ? { color: '#f4f7fb', shade: '0,0,0' } : {};
+    for (const pl of places) {
+      const run = pl.runs.find((q) => t >= q.from && t <= q.to);
+      if (!run) continue;
+      const now = pl.states[i];
+      const was = pl.states[i - 1] || now;
+      const level = was.level + (now.level - was.level) * p;
+      const hot = clamp01(level * 2 - 1); // 1 in the current flight, 0 at rest
+      const alpha = live * level * Math.min(span(t, run.from, run.from + FADE), 1 - span(t, run.to - FADE, run.to));
+      if (alpha <= 0) continue;
+      const spot = was.code === now.code ? now.pos : was.pos.clone().lerp(now.pos, p);
+      const { x, y } = labelBox(pl, project(spot, camera), hot * (was.codeW + (now.codeW - was.codeW) * p));
+      text(pl.name, x, y, { ...onDark, size: LABEL, weight: 500, family: FONTS.display, alpha, shadow: 1 });
+      const code = (c, share) => text(c, x + pl.nameW + 0.6 * rem, y, { size: 0.8 * rem, spacing: 0.2, color: accent, ...onDark, alpha: alpha * hot * share, shadow: 1 });
+      if (!show.codes) continue;
+      if (was.code !== now.code && p < 1) code(was.code, 1 - p);
+      code(now.code, was.code === now.code ? 1 : p);
+    }
+  }
+
   // Running totals at the moment each flight lands.
   const segs = timeline.segments;
   const cumKm = [];
@@ -155,6 +323,7 @@ export function createHud(canvas, config, look, logo = null) {
     [fmt(summary.airports), 'airports'],
   ];
 
+  let boxes = [];
   const v = new THREE.Vector3();
   function project(pos, camera) {
     v.copy(pos);
@@ -194,11 +363,19 @@ export function createHud(canvas, config, look, logo = null) {
   }
 
   return {
+    // Called once, with every route and a way to aim the camera at any time.
+    plan(arcs, aim) {
+      if (!show.labels || !segs.length) return;
+      // Where the card, title and totals sit, from the middle of a flight.
+      const seg = segs[0];
+      const t = (seg.start + seg.end) / 2;
+      this.update(t, { arc: arcs[0], seg, fly: 0.5 }, aim(t));
+      planLabels(arcs, aim, boxes);
+    },
     update(t, active, camera) {
       ctx.clearRect(0, 0, W, H);
       // Areas already holding text this frame, so globe labels can avoid them.
-      const boxes = [];
-      const hits = (x, y, w, h) => boxes.some((b) => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
+      boxes = [];
       drawVignette(span(t, timeline.duration - 0.8, timeline.duration));
 
       // ---- opening title -----------------------------------------------------
@@ -282,108 +459,118 @@ export function createHud(canvas, config, look, logo = null) {
 
       // ---- flight card + labels -----------------------------------------------------
       if (active) {
-        const { arc, seg, fly } = active;
-        const f = arc.f;
+        const { seg, fly } = active;
         const dur = seg.end - seg.start;
-        const [co, cyOff] = enterExit(t, seg.start + 0.05, seg.end, Math.min(0.45, dur * 0.3), Math.min(0.3, dur * 0.2));
+        const i = seg.index;
+        // The card stays up from the first flight to the last. Between two
+        // flights only what differs changes, and nothing is ever blank: words
+        // in both stay or slide, the others roll over like a departure board.
+        // p: 0 is still the old flight, 1 is all the new one.
+        const p = i ? span(t, seg.start, seg.start + Math.min(0.55, dur * 0.4)) : 1;
+        const enter = i ? 1 : ease.outCubic(span(t, seg.start + 0.05, seg.start + Math.min(0.5, dur * 0.35)));
+        const leave = i === segs.length - 1 ? 1 - span(t, seg.end - Math.min(0.3, dur * 0.2), seg.end) : 1;
+        const co = Math.min(enter, leave);
         if (co > 0) {
-          const maxW = portrait ? W - pad - padR : Math.min(46 * rem, W * 0.55);
-          let y = cardY + cyOff * rem;
+          const now = card(i);
+          const old = p < 1 ? card(i - 1) : now;
+          const smooth = (q) => q * q * (3 - 2 * q);
+          const move = smooth(p);
+          const mix = (from, to) => from + (to - from) * move;
+          // Rolls one spot from its old words to its new ones: draw(alpha, dy)
+          // for each. It happens inside the line's own height, so it never
+          // runs into the lines above and below. The window for it closes
+          // gradually, or the soft shadows would be cut off with a jump.
+          const roll = (mid, h, drawOld, drawNew, r = move) => {
+            if (r <= 0) return drawOld?.(1, 0);
+            if (r >= 1) return drawNew?.(1, 0);
+            const half = h / 2 + 1.4 * rem * clamp01(1 - 5 * Math.min(r, 1 - r));
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, mid - half, W, 2 * half);
+            ctx.clip();
+            drawOld?.(Math.min(1, 1.7 * (1 - r)), -r * h);
+            drawNew?.(Math.min(1, 1.7 * r), (1 - r) * h);
+            ctx.restore();
+            return undefined;
+          };
+          let y = cardY + (1 - enter) * 0.8 * rem;
           const cardBottom = y;
           // Built from the bottom up so hidden lines leave no gaps.
           if (show.progress) {
+            const w = 18 * rem;
             y -= 0.14 * rem;
             ctx.globalAlpha = co;
             ctx.fillStyle = `rgba(${rgb(ink)},0.15)`;
-            ctx.fillRect(pad, y, 18 * rem, 0.14 * rem);
+            ctx.fillRect(pad, y, w, 0.14 * rem);
             ctx.fillStyle = accent;
             ctx.shadowColor = accent;
             ctx.shadowBlur = 0.8 * rem;
-            ctx.fillRect(pad, y, 18 * rem * fly, 0.14 * rem);
+            // The full line empties to the right as the next one fills.
+            if (p < 1) ctx.fillRect(pad + w * move, y, w * (1 - move), 0.14 * rem);
+            ctx.fillRect(pad, y, w * fly, 0.14 * rem);
             ctx.shadowBlur = 0;
             ctx.globalAlpha = 1;
             y -= 1.3 * rem;
           }
-          const meta = [
-            show.codes && show.names !== 'code' && `${f.from} → ${f.to}`,
-            show.date && fmtDate(f.date),
-            show.distance && `${fmt(dist(f.km))} ${units}`,
-            airlineLine(f),
-          ].filter(Boolean);
-          if (meta.length) {
-            const line = meta.join('   ·   ');
-            const size = fit(line, rem, maxW, 400, FONTS.body, 0.12);
-            y -= 0.5 * size;
-            text(line, pad, y, { size, spacing: 0.12, alpha: co * 0.75, shadow: 1 });
-            y -= 0.5 * size + 0.9 * rem;
+
+          // Details: each part that is the same in both flights stays.
+          const metaSize = old.metaSize && now.metaSize ? mix(old.metaSize, now.metaSize) : now.metaSize || old.metaSize;
+          const detail = (str, x, size) => (alpha, dy) => text(str, x, y - 0.5 * metaSize + dy, { size, spacing: 0.12, alpha: co * alpha * 0.75, shadow: 1 });
+          for (const kind of ['codes', 'date', 'distance', 'airline']) {
+            const a = old.parts.find((q) => q.kind === kind);
+            const b = now.parts.find((q) => q.kind === kind);
+            if (!a && !b) continue;
+            if (a && b && a.str === b.str) detail(b.str, mix(a.x, b.x), metaSize)(1, 0);
+            else roll(y - 0.5 * metaSize, 1.5 * metaSize, a && detail(a.str, a.x, old.metaSize), b && detail(b.str, b.x, now.metaSize));
+            const dotA = a && old.parts.indexOf(a) > 0;
+            const dotB = b && now.parts.indexOf(b) > 0;
+            const alpha = (dotA ? 1 - move : 0) + (dotB ? move : 0);
+            if (alpha > 0) detail('·', dotA && dotB ? mix(a.x - old.sepBack, b.x - now.sepBack) : dotB ? b.x - now.sepBack : a.x - old.sepBack, metaSize)(alpha, 0);
           }
-          const from = placeName(f.fromAirport, f.from);
-          const to = placeName(f.toAirport, f.to);
-          const routeSize = fit(`${from} → ${to}`, (portrait ? (feed ? 2.2 : 2.6) : 3.1) * rem, maxW, 700, FONTS.display);
-          y -= 0.55 * routeSize;
-          let x = pad;
-          x += text(from, x, y, { size: routeSize, weight: 700, family: FONTS.display, alpha: co, shadow: 2 });
-          x += 0.3 * routeSize;
-          x += text('→', x, y, { size: routeSize, weight: 500, family: FONTS.display, color: accent, alpha: co });
-          x += 0.3 * routeSize;
-          text(to, x, y, { size: routeSize, weight: 700, family: FONTS.display, alpha: co, shadow: 2 });
-          y -= 0.55 * routeSize + 0.7 * rem;
+          y -= mix(old.metaH, now.metaH);
+
+          // The route.
+          const size = mix(old.size, now.size);
+          y -= 0.55 * size;
+          const word = (str, x, s) => (alpha, dy) => text(str, x, y + dy, { size: s, weight: 700, family: FONTS.display, alpha: co * alpha, shadow: 2 });
+          const h = 1.2 * size; // the height a word rolls through
+          const arrow = (x, s) => (alpha, dy) => text('→', x, y + dy, { size: s, weight: 500, family: FONTS.display, color: accent, alpha: co * alpha });
+          if (old !== now && now.left === old.right && now.left !== old.left) {
+            // Flying on from where the last flight landed: the whole line moves
+            // left like one long journey. The old city leaves on the left, the
+            // shared one takes its place, and the new one follows from the right.
+            const dx = (old.rightX - pad) * (1 - move); // how far the new line still has to go
+            const gone = 1 - span(move, 0.1, 0.75);
+            if (gone > 0) {
+              word(old.left, pad + dx - (old.rightX - pad), old.size)(gone, 0);
+              arrow(old.arrowX + dx - (old.rightX - pad), old.size)(gone, 0);
+            }
+            word(now.left, pad + dx, size)(1, 0);
+            const come = span(move, 0.15, 0.8);
+            if (come > 0) {
+              arrow(now.arrowX + dx, now.size)(come, 0);
+              word(now.right, now.rightX + dx, now.size)(come, 0);
+            }
+          } else {
+            if (now.left === old.left) word(now.left, pad, size)(1, 0);
+            else roll(y, h, word(old.left, pad, old.size), word(now.left, pad, now.size));
+            if (now.right === old.right) word(now.right, mix(old.rightX, now.rightX), size)(1, 0);
+            else roll(y, h, word(old.right, old.rightX, old.size), word(now.right, now.rightX, now.size));
+            arrow(mix(old.arrowX, now.arrowX), size)(1, 0);
+          }
+          y -= 0.55 * size + 0.7 * rem;
           if (show.counter) {
-            const idx = `${String(seg.index + 1).padStart(2, '0')} / ${String(segs.length).padStart(2, '0')}`;
+            const n = p < 0.5 ? i : i + 1;
+            const idx = `${String(n).padStart(2, '0')} / ${String(segs.length).padStart(2, '0')}`;
             text(idx, pad, y - 0.45 * rem, { size: 0.9 * rem, weight: 500, family: FONTS.display, color: accent, spacing: 0.3, alpha: co });
             y -= 1.2 * rem;
           }
-          boxes.push({ x: 0, y: y - 0.6 * rem, w: pad + maxW + rem, h: cardBottom - y + 1.6 * rem });
+          boxes.push({ x: 0, y: y - 0.6 * rem, w: pad + cardW + rem, h: cardBottom - y + 1.6 * rem });
         }
-
-        if (show.labels) {
-          const lf = Math.min(span(t, seg.start + 0.1, seg.start + 0.5), 1 - span(t, seg.end - 0.3, seg.end));
-          // The follow camera is on its way to the arrival airport, so its
-          // name shows earlier.
-          const toAt = active.flyEnd - (seg.follow ? Math.min(1, dur * 0.4) : 0.25);
-          const lt = Math.min(span(t, toAt, toAt + Math.min(0.4, dur * 0.2)), 1 - span(t, seg.end - 0.25, seg.end));
-          // Follow camera: the departure name shows once the plane is clear of
-          // it, and is gone before the arrival name comes in.
-          let left = 1;
-          if (seg.follow) {
-            const plane = project(arc.curve.getPointAt(fly), camera);
-            const home = project(arc.curve.getPointAt(0), camera);
-            left = clamp01((Math.hypot(plane.x - home.x, plane.y - home.y) / rem - 3) / 2) * (1 - span(t, toAt - Math.min(0.3, dur * 0.15), toAt));
-          }
-          const onDark = look.lightLabels ? { color: '#f4f7fb', shade: '0,0,0' } : {};
-          for (const [pos, ap, code, o] of [
-            [arc.curve.getPointAt(0), f.fromAirport, f.from, lf * left],
-            [arc.curve.getPointAt(1), f.toAirport, f.to, lt],
-          ]) {
-            if (o <= 0) continue;
-            const p = project(pos, camera);
-            if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue; // airport is out of the picture
-            const a = o * clamp01(p.facing * 4);
-            const name = ap.city || ap.name;
-            // Measure first: the label goes right of the airport, or left of
-            // it near the frame edge, and is skipped where text already sits.
-            ctx.font = `500 ${1.15 * rem}px ${FONTS.display}`;
-            const nameW = measure(name, 1.15 * rem);
-            ctx.font = `400 ${0.8 * rem}px ${FONTS.body}`;
-            const codeW = show.codes ? 0.6 * rem + measure(code, 0.8 * rem, 0.2) : 0;
-            const w = nameW + codeW;
-            let x = p.x + 1.1 * rem;
-            // Following the plane, sliding along the edge looks calmer than
-            // jumping to the other side.
-            if (x + w > W - pad) x = seg.follow ? W - pad - w : p.x - 1.1 * rem - w;
-            // It also keeps names on the side of the airport the plane is not
-            // using: below when it leaves northward or arrives from the north.
-            let ly = p.y;
-            if (seg.follow) {
-              const arriving = ap === f.toAirport;
-              const beside = arc.curve.getPointAt(arriving ? 0.9 : 0.1).normalize().y;
-              ly += (beside >= pos.clone().normalize().y ? 4 : -4) * rem;
-            }
-            if (hits(x, ly - 0.8 * rem, w, 1.6 * rem)) continue;
-            text(name, x, ly, { ...onDark, size: 1.15 * rem, weight: 500, family: FONTS.display, alpha: a, shadow: 1 });
-            if (show.codes) text(code, x + nameW + 0.6 * rem, ly, { size: 0.8 * rem, spacing: 0.2, color: accent, ...onDark, alpha: a, shadow: 1 });
-          }
-        }
+      }
+      if (places && live > 0 && t >= timeline.intro) {
+        const next = segs.findIndex((seg) => t < seg.end);
+        drawLabels(t, next < 0 ? segs.length - 1 : next, camera, live);
       }
 
       // ---- closing summary --------------------------------------------------------------

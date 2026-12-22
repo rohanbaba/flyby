@@ -6,14 +6,23 @@
 <title>Flyby: your flights as a cinematic video</title>
 <meta name="description" content="Turn your flight history into a cinematic globe video. Runs entirely on your device.">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0b1420" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f3faf6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{{dark.bg}}" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="{{light.bg}}" media="(prefers-color-scheme: light)">
+<script>
+// Before the page draws, so it never flashes in the wrong theme.
+try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-tab="flights">
 <header class="top">
   <div class="logo" id="logo" role="img" aria-label="Flyby"></div>
-  <div class="tag">Your flights as a Reel. Private: nothing leaves your device.</div>
+  <div class="tag">Your flights as a Reel</div>
+  <button class="daynight" id="appTheme" role="switch" aria-checked="false" aria-label="Dark mode" title="Light or dark">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2z"/></svg>
+  </button>
+  <button class="link" id="aboutBtn">About</button>
 </header>
 
 <main class="layout">
@@ -61,8 +70,8 @@
           <div class="places" id="places" role="listbox" aria-label="Airports" hidden></div>
         </div>
         <div class="row">
-          <label>Date<input type="date" id="addDate" min="1900-01-01" max="2200-12-31"></label>
-          <label>Flight number<input type="text" id="addFlight" placeholder="Optional, EK501" maxlength="8" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+          <label>Date (optional)<input type="date" id="addDate" min="1900-01-01" max="2200-12-31"></label>
+          <label>Flight number (optional)<input type="text" id="addFlight" placeholder="EK501" maxlength="8" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
         </div>
         <div class="add-go">
           <button class="btn primary" id="addBtn">Add flight</button>
@@ -73,8 +82,10 @@
       <p class="note" id="dataNote" role="status"></p>
       <div class="mine" id="mine" hidden>
         <div class="mine-head"><h3 id="mineCount"></h3><button class="link" id="clearBtn">Delete all</button></div>
-        <ul id="mineList"></ul>
+        <p class="note">Played from top to bottom. Tap a flight to change it. Drag it by its number, or use the arrows, to move it.</p>
+        <button class="link" id="sortBtn" hidden>Sort by date</button>
         <button class="link" id="moreBtn" hidden></button>
+        <ol id="mineList"></ol>
       </div>
       <label class="file">
         <input type="file" id="fileInput" accept=".csv,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel">
@@ -83,7 +94,7 @@
       <details class="help">
         <summary>How do I get a CSV of my flights?</summary>
         <p><b>Flighty:</b> open Settings in the app and export your flights as CSV, then choose that file here.</p>
-        <p><b>Any spreadsheet:</b> columns <code>date</code>, <code>from</code>, <code>to</code> (airport codes like BOM, SFO), optionally <code>airline</code>, <code>flight</code> and <code>trip</code>. Save as CSV.</p>
+        <p><b>Any spreadsheet:</b> columns <code>from</code> and <code>to</code> (airport codes like BOM, SFO), optionally <code>date</code>, <code>airline</code>, <code>flight</code> and <code>trip</code>. Save as CSV.</p>
       </details>
       <h3>Which flights to show</h3>
       <div class="row">
@@ -108,7 +119,7 @@
           <button class="link" id="resetColors" hidden>Undo my changes</button>
         </details>
       </div>
-      <div class="field">Theme
+      <div class="field">Video theme
         <div class="seg" id="theme">
           <button data-v="dark" class="on">Dark</button><button data-v="light">Light</button>
         </div>
@@ -176,9 +187,18 @@
         <button class="btn big" id="againBtn" aria-label="Back to editing">Edit</button>
       </div>
     </div>
-    <p class="foot"><a href="privacy.html">Privacy</a>. Open source on <a href="https://github.com/rohanbaba/flyby">GitHub</a>. Airports: OurAirports. Imagery: NASA, Natural Earth.</p>
   </aside>
 </main>
+
+<dialog class="about" id="about" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle">About Flyby</h2>
+  <p>Flyby turns your flight history into a video. Everything happens on your device: your flights and videos are never uploaded.</p>
+  <p><a href="privacy.html">Privacy policy</a></p>
+  <p><a href="https://github.com/rohanbaba/flyby">Source code on GitHub</a>, free to use under the MIT license.</p>
+  <h3>Thanks to</h3>
+  <p>NASA and Natural Earth for the Earth imagery and maps, and OurAirports for the airport list.</p>
+  <button class="btn primary" id="aboutClose">Close</button>
+</dialog>
 
 <script src="app.js"></script>
 </body>

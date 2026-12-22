@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as esbuild from 'esbuild';
 import { chromium } from 'playwright';
-import { parseFlights, filterFlights, summarize, describeSummary } from '../ingest/flights.js';
+import { parseFlights, filterFlights, summarize, describeSummary, autoTitle, yearsOf } from '../ingest/flights.js';
 import { buildTimeline, CAMERAS, SPEED_RANGE } from '../scenes/timeline.js';
 import { LOOKS, LOOK_ALIASES, PALETTES, THEMES, COLOR_PARTS, partsFor, parseHex, resolveLook, needsDots, needsWorld } from '../scenes/looks.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../scenes/options.js';
@@ -166,13 +166,12 @@ for (const k of ['from', 'to']) {
 const range = args.year ? { from: `${args.year}-01-01`, to: `${args.year}-12-31` } : {};
 const flights = filterFlights(all, { from: args.from || range.from, to: args.to || range.to, trip: args.trip });
 if (!flights.length) {
-  const yrs = [...new Set(all.map((f) => f.date.slice(0, 4)))].sort();
+  const yrs = yearsOf(all);
   throw new Error(`No flights match those filters. The file has flights in ${yrs.join(', ') || 'no year'}.`);
 }
 
-const years = [...new Set(flights.map((f) => f.date.slice(0, 4)))];
 const summary = summarize(flights);
-const title = args.title || (args.trip ? args.trip : years.length === 1 ? `${years[0]} in the air` : `${years[0]} to ${years.at(-1)}`);
+const title = args.title || autoTitle(flights, args.trip);
 const subtitle = describeSummary(summary);
 const timeline = buildTimeline(flights, { maxDuration: maxLen, speed, camera: args.camera });
 console.log(`${flights.length} ${flights.length === 1 ? 'flight' : 'flights'}, ${summary.km.toLocaleString()} km, video ${timeline.duration.toFixed(1)}s`);

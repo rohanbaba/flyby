@@ -13,8 +13,9 @@ journey, and a closing summary of how far you went.
 Type in your flights (or import a CSV), pick a style, preview it live, then tap
 *Create video*. The video is made on your device; your data is never uploaded.
 
-Adding flights by hand is quick: type a city or airport code, pick the date,
-and the next flight starts where the last one landed. Your flights are saved
+Adding flights by hand is quick: type a city or airport code, and the next
+flight starts where the last one landed. Dates are optional: drag flights up
+and down until they are in the order you flew. Your flights are saved
 on your device only (see the [privacy policy](https://rohanbaba.github.io/flyby/privacy.html)),
 and the Size tab has smaller video files for sharing.
 

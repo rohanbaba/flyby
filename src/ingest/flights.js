@@ -2,10 +2,10 @@
 //
 // Supported inputs:
 //  - Flighty's CSV export
-//  - The generic Flyby format (see docs/csv-format.md): date, from, to, plus
-//    optional airline and flight columns.
-// Column names are matched loosely, so most flight logs with a date and two
-// airport codes per row will work.
+//  - The generic Flyby format (see docs/csv-format.md): from, to, plus
+//    optional date, airline and flight columns.
+// Column names are matched loosely, so most flight logs with two airport
+// codes per row will work.
 import { parseCsvObjects } from './csv.js';
 import { resolveAirline } from './airlines.js';
 
@@ -96,7 +96,7 @@ export function makeFlight(rec, airports) {
   const al = resolveAirline(rec.airline, rec.flight);
   return {
     flight: {
-      date: rec.date,
+      date: rec.date || '', // optional: the order of the list is what counts
       from,
       to,
       fromAirport: a,
@@ -115,18 +115,60 @@ export function makeFlight(rec, airports) {
 
 // The facts worth storing; everything else is worked out again on loading.
 export function toRecord(f) {
-  const rec = { date: f.date, from: f.from, to: f.to };
-  for (const k of ['airline', 'airlineCode', 'flight', 'aircraft', 'trip']) if (f[k]) rec[k] = f[k];
+  const rec = { from: f.from, to: f.to };
+  for (const k of ['date', 'airline', 'airlineCode', 'flight', 'aircraft', 'trip']) if (f[k]) rec[k] = f[k];
   return rec;
+}
+
+// ---- order ----------------------------------------------------------------
+// The order of the list is the order flown. Dates are optional and only help
+// to find a flight's place, so a list put in order by hand stays that way.
+
+// Every flight's date, where one without a date counts as flown right after
+// the flight before it (or, at the start, together with the first dated one).
+export function flownDates(flights, start = flights.find((f) => f.date)?.date || '') {
+  let at = start;
+  return flights.map((f) => (at = f.date || at));
+}
+
+// The list by date. Flights without one stay behind the flight before them,
+// or in front when there is none.
+export function sortByDate(flights) {
+  const dates = flownDates(flights, '');
+  return flights.map((f, i) => [f, dates[i]]).sort((x, y) => x[1].localeCompare(y[1])).map(([f]) => f);
+}
+
+export const inDateOrder = (flights) => {
+  const dates = flownDates(flights, '');
+  return dates.every((d, i) => !i || dates[i - 1] <= d);
+};
+
+// Adds a flight where it belongs: by its date, or without one right after
+// the given flight, or else at the end.
+export function placeFlight(flights, f, after) {
+  let at = f.date ? flights.findIndex((x) => x.date > f.date) : flights.indexOf(after) + 1;
+  if (at < 0 || (!f.date && at === 0)) at = flights.length;
+  return [...flights.slice(0, at), f, ...flights.slice(at)];
+}
+
+export const yearsOf = (flights) => [...new Set(flights.map((f) => f.date.slice(0, 4)).filter(Boolean))].sort();
+
+// The title a video gets when none is typed in.
+export function autoTitle(flights, trip) {
+  const years = yearsOf(flights);
+  if (trip) return trip;
+  if (!years.length) return 'My flights';
+  return years.length === 1 ? `${years[0]} in the air` : `${years[0]} to ${years.at(-1)}`;
 }
 
 // Adds imported flights to a list without repeating ones already there, so
 // the same (or a newer) export can be imported again. Two flights are the
 // same when date and route match and their flight numbers don't disagree.
 export function mergeFlights(existing, incoming) {
-  const out = [...existing];
+  let out = [...existing];
   const free = new Set(existing.keys());
   let added = 0;
+  let before; // the flight before this one in the file
   for (const f of incoming) {
     let hit = -1;
     for (const i of free) {
@@ -137,17 +179,19 @@ export function mergeFlights(existing, incoming) {
       }
     }
     if (hit < 0) {
-      out.push(f);
+      out = placeFlight(out, f, before);
+      before = f;
       added++;
       continue;
     }
     free.delete(hit);
     const e = existing[hit];
+    const at = out.indexOf(e);
     // Fill in what was missing, keep what was there.
-    if (!e.flight && f.flight) out[hit] = { ...f, trip: e.trip || f.trip };
-    else if (!e.trip && f.trip) out[hit] = { ...e, trip: f.trip };
+    if (!e.flight && f.flight) out[at] = { ...f, trip: e.trip || f.trip };
+    else if (!e.trip && f.trip) out[at] = { ...e, trip: f.trip };
+    before = out[at];
   }
-  out.sort((x, y) => x.date.localeCompare(y.date));
   return { flights: out, added };
 }
 
@@ -155,26 +199,27 @@ export function parseFlights(csvText, airports) {
   const rows = parseCsvObjects(csvText);
   if (!rows.length) throw new Error('That file has no flights in it. Is it empty, or only a header row?');
   const cols = columnMap(Object.keys(rows[0]));
-  for (const need of ['date', 'from', 'to']) {
+  for (const need of ['from', 'to']) {
     if (!cols[need]) {
       throw new Error(
         `Could not find a "${need}" column. Found columns: ${Object.keys(rows[0]).join(', ')}`,
       );
     }
   }
-  const dayFirst = dayFirstFor(rows.map((r) => r[cols.date]));
+  const dayFirst = cols.date ? dayFirstFor(rows.map((r) => r[cols.date])) : false;
 
   const flights = [];
   const skipped = [];
   rows.forEach((r) => {
     const line = r.__line;
     if (cols.canceled && truthy(r[cols.canceled])) return skipped.push({ line, reason: 'canceled' });
-    const date = parseDate(r[cols.date], dayFirst);
+    const typed = (cols.date && r[cols.date] || '').trim(); // may be left out
+    const date = parseDate(typed, dayFirst);
     let from = (r[cols.from] || '').trim().toUpperCase();
     let to = (r[cols.to] || '').trim().toUpperCase();
     const diverted = cols.divertedTo && (r[cols.divertedTo] || '').trim().toUpperCase();
     if (diverted) to = diverted;
-    if (!date) return skipped.push({ line, reason: `unreadable date "${r[cols.date]}"` });
+    if (typed && !date) return skipped.push({ line, reason: `unreadable date "${typed}"` });
     if (!from || !to) return skipped.push({ line, reason: `missing ${!from ? 'departure' : 'arrival'} airport` });
     const made = makeFlight({
       date,
@@ -188,8 +233,7 @@ export function parseFlights(csvText, airports) {
     if (made.error) return skipped.push({ line, reason: made.error });
     flights.push(made.flight);
   });
-  flights.sort((x, y) => x.date.localeCompare(y.date));
-  return { flights, skipped };
+  return { flights: sortByDate(flights), skipped };
 }
 
 export function distanceKm(a, b) {
@@ -202,12 +246,14 @@ export function distanceKm(a, b) {
   return Math.round(2 * R * Math.asin(Math.sqrt(h)));
 }
 
-// Keep flights inside a date range (inclusive, YYYY-MM-DD strings).
+// Keep flights inside a date range (inclusive, YYYY-MM-DD strings). Flights
+// without a date go with the ones around them.
 export function filterFlights(flights, { from, to, trip } = {}) {
+  const dates = flownDates(flights);
   return flights.filter(
-    (f) =>
-      (!from || f.date >= from) &&
-      (!to || f.date <= to) &&
+    (f, i) =>
+      (!from || dates[i] >= from) &&
+      (!to || dates[i] <= to) &&
       (!trip || f.trip.toLowerCase() === trip.toLowerCase()),
   );
 }

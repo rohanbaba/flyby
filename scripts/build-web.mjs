@@ -1,7 +1,10 @@
 // Builds the web app into site/ (a static folder for GitHub Pages), or with
 // --app into app/www/ for the iPhone and Android app.
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { COLORS } from '../src/brand.js';
+import { brandCss } from '../src/scenes/brand.js';
 
 const root = new URL('..', import.meta.url);
 const forApp = process.argv.includes('--app');
@@ -43,16 +46,26 @@ const copies = [
   ['node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2', 'fonts/space-grotesk-latin-700-normal.woff2'],
 ];
 for (const [src, dst] of copies) await cp(from(src), new URL(dst, out), { recursive: true });
+// Fill in the brand colors.
+const edit = async (page, change) => writeFile(new URL(page, out), change(await readFile(new URL(page, out), 'utf8')));
+await edit('style.css', (css) => css.replace(/\/\* BRAND COLORS.*?\*\//, brandCss));
+await edit('index.html', (html) => html.replace('{{dark.bg}}', COLORS.dark.page.bg).replace('{{light.bg}}', COLORS.light.page.bg));
+
+// A new version gets new addresses, so no browser keeps showing an old one.
+const stamp = createHash('sha256').update(await readFile(new URL('app.js', out))).update(await readFile(new URL('style.css', out))).digest('hex').slice(0, 8);
+for (const page of ['index.html', 'privacy.html']) {
+  await edit(page, (html) => html.replace('src="app.js"', `src="app.js?v=${stamp}"`).replace('href="style.css"', `href="style.css?v=${stamp}"`));
+}
+
 if (forApp) {
   // The app may only load its own files: a guarantee that nothing is sent out.
   const policy = "default-src 'self' 'unsafe-inline' blob: data:; connect-src 'self' blob: data:";
   for (const page of ['index.html', 'privacy.html']) {
-    const html = await readFile(new URL(page, out), 'utf8');
-    await writeFile(new URL(page, out), html.replace('<html lang="en">', '<html lang="en" class="app">')
+    await edit(page, (html) => html.replace('<html lang="en">', '<html lang="en" class="app">')
       .replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${policy}">`));
   }
 } else {
-  await cp(from('web/index.html'), new URL('404.html', out));
+  await cp(new URL('index.html', out), new URL('404.html', out));
   // Tell GitHub Pages not to run Jekyll over the folder.
   await writeFile(new URL('.nojekyll', out), '');
 }
