@@ -15,18 +15,34 @@ Load your CSV, pick your flights and a style, preview it live, then tap
 
 ## Looks
 
-| Look    | Style                                                         |
-|---------|---------------------------------------------------------------|
-| `neon`  | Dark globe drawn in glowing dots, cyan routes (default)       |
-| `aurum` | The dotted globe in warm gold and amber                       |
-| `earth` | Realistic Earth: NASA imagery, city lights at night, clouds   |
+| Look | Kind | What you see |
+|---|---|---|
+| `earth` | Satellite | Day & night: sunlit side, city lights, clouds |
+| `clear` | Satellite | Day & night, no clouds: sunlit side and city lights, clear sky |
+| `daylight` | Satellite | Daylight: sun everywhere, with clouds |
+| `sunny` | Satellite | Daylight, no clouds: sun everywhere, clear sky |
+| `night` | Satellite | City lights: the whole earth at night |
+| `terrain` | Terrain | Terrain: atlas colors with mountains |
+| `relief` | Terrain | Relief: mountains carved in stone |
+| `neon` | Digital | Dots: land as glowing dots |
+| `outline` | Digital | Outline: coasts and borders in light |
+| `hologram` | Digital | Hologram: see-through globe with scan lines |
+| `hex` | Digital | Hex tiles: land built from hexagons |
+| `blueprint` | Digital | Blueprint: technical drawing with a grid |
+| `map` | Digital | Country map: every country in its own color |
+
+The digital looks (except `map`) take a color: `--color cyan|gold|aurora|sunset|mono|blue`.
+
+Every look comes in two themes: `--theme dark` (default) or `--theme light`.
 
 Pick what flies along each route with `--marker`: `plane` (default), `dot`,
 `rocket`, `paper` (paper plane), `bird` or `hero` (a caped flying hero).
 
 Choose what appears on screen with `--show` and `--hide` (brand, title,
 counter, codes, date, distance, airline, flightNumber, progress, labels,
-stats, summary), `--names city|airport|code` and `--units km|mi`. For example
+stats, summary, safeArea), `--names city|airport|code`, `--units km|mi`,
+`--airline name|code` (IndiGo 6E5099 or 6E5099) and `--brand logo|text` (the
+Flyby logo or the name in letters). For example
 `--show date --hide airline --names code`.
 
 ## Command line quick start
@@ -46,7 +62,8 @@ npm run render -- --input data/private/flighty.csv --year 2026 --look earth --fo
 
 Sizes: `--format wide` (16:9, default), `reel` (9:16 for Reels, Stories,
 TikTok, Shorts), `feed` (4:5 Instagram feed), `square` (1:1), any ratio such
-as `21:9`, or an exact size with `--size 1080x1920`.
+as `21:9`, or an exact size with `--size 1080x1920`. Reels keep their text
+clear of Instagram's own buttons; use `--hide safeArea` to use the full height.
 
 Videos are written to `output/`. Run `npm run render -- --help` for every option.
 
@@ -96,7 +113,8 @@ repeatable, and the same scene can later power a live, interactive preview.
 
 - Earth imagery: NASA Blue Marble and Black Marble (public domain).
 - Airport data: [OurAirports](https://ourairports.com/data/) (public domain).
-- Coastlines: [Natural Earth](https://www.naturalearthdata.com/) via world-atlas (public domain).
+- Terrain and relief imagery: [Natural Earth](https://www.naturalearthdata.com/) (public domain).
+- Coastlines and countries: [Natural Earth](https://www.naturalearthdata.com/) via world-atlas (public domain).
 - Fonts: Inter and Space Grotesk (SIL Open Font License).
 
 ## License

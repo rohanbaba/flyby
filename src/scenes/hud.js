@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { span, ease, clamp01 } from './geo.js';
 import { resolveShow } from './options.js';
+import { LOGO_ASPECT } from './brand.js';
 
 const KM_PER_MI = 1.609344;
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -22,18 +23,37 @@ function enterExit(t, start, end, inDur = 0.5, outDur = 0.4) {
   return [Math.max(0, Math.min(a, b)), (1 - a) * 0.8];
 }
 
-export function createHud(canvas, config, look) {
+const rgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
+
+// logo: an image of the full Flyby logo (optional; falls back to text).
+export function createHud(canvas, config, look, logo = null) {
   const show = resolveShow(config.show);
   const { flights, timeline, summary, title, subtitle } = config;
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
   const aspect = W / H;
-  const portrait = aspect < 1;
+  // Square and tall frames stack the flight card above the running totals;
+  // wide frames put them side by side.
+  const portrait = aspect < 1.25;
   const feed = portrait && aspect >= 0.7;
   const rem = portrait ? W / 34 : H / 54;
   const pad = portrait ? 2.4 * rem : 3.6 * rem;
+  // Reels and Stories: Instagram covers the top 13% and bottom 19% of the
+  // frame with its own buttons and caption, and the right edge with icons.
+  const safe = aspect < 0.7 && show.safeArea;
+  const footY = safe ? H * 0.805 : H - (portrait ? (feed ? 2.8 : 4.5) : 3.6) * rem; // bottom of the lowest text
+  const cardY = portrait ? footY - (show.stats ? (feed ? 6.7 : safe ? 6.4 : 9.5) : 0) * rem : H - 3.6 * rem; // bottom of the flight card
+  const topY = (safe ? 0.135 * H : (portrait ? (feed ? 2.6 : 4) : 3.2) * rem) + 0.5 * rem;
+  const padR = safe ? 4.6 * rem : pad;
   const accent = look.accent;
+  const ink = look.text || '#f4f7fb';
+  const shade = look.shade || '0,0,0'; // shadows and vignette
+  const bg = rgb(look.background);
+  const useLogo = show.brandStyle !== 'text' && logo;
 
   const units = show.units === 'mi' ? 'mi' : 'km';
   const dist = (km) => (units === 'mi' ? km / KM_PER_MI : km);
@@ -49,13 +69,13 @@ export function createHud(canvas, config, look) {
     for (const ch of text) w += ctx.measureText(ch).width;
     return w + spacing * size * Math.max(0, [...text].length - 1);
   }
-  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = '#f4f7fb', alpha = 1, spacing = 0, align = 'left', shadow = 0 }) {
+  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0 }) {
     if (!str || alpha <= 0.001) return 0;
     ctx.font = `${weight} ${size}px ${family}`;
     ctx.fillStyle = color;
     ctx.globalAlpha = alpha;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
+    ctx.shadowColor = `rgba(${shade},0.75)`;
     ctx.shadowBlur = shadow * rem;
     const w = measure(str, size, spacing);
     let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
@@ -78,6 +98,30 @@ export function createHud(canvas, config, look) {
     ctx.font = `${weight} ${size}px ${family}`;
     const w = measure(str, size, spacing);
     return w > maxWidth ? (size * maxWidth) / w : size;
+  }
+
+  // The Flyby mark: the logo, or the name in letters. (x, y) is the
+  // vertical middle at the left, center or right edge. Returns its width.
+  function brand(x, y, h, { align = 'left', alpha = 1, textSize = h * 0.55 } = {}) {
+    if (alpha <= 0.001) return 0;
+    if (!useLogo) {
+      return text('FLYBY', x, y, { size: textSize, weight: 700, family: FONTS.display, color: accent, spacing: 0.4, align, alpha });
+    }
+    const w = h * LOGO_ASPECT.full;
+    const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(logo, left, y - h / 2, w, h);
+    ctx.globalAlpha = 1;
+    return w;
+  }
+
+  // Airline and flight number, e.g. "IndiGo 6E5099" or "6E5099".
+  function airlineLine(f) {
+    const flight = show.flightNumber ? f.flight : '';
+    if (!show.airline) return flight;
+    const al = show.airlineAs === 'code' ? f.airlineCode || f.airline : f.airline;
+    if (show.airlineAs === 'code' && flight && al && flight.startsWith(al)) return flight;
+    return [al, flight].filter(Boolean).join(' ');
   }
 
   // Running totals at the moment each flight lands.
@@ -113,12 +157,30 @@ export function createHud(canvas, config, look) {
 
   function drawVignette(fade) {
     const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.55);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    g.addColorStop(0, `rgba(${shade},0)`);
+    g.addColorStop(1, `rgba(${shade},${look.theme === 'light' ? 0.5 : 0.55})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+    if (look.wash || safe) {
+      // Soft wash of the background color behind the corner text, so a
+      // bright globe never runs through it.
+      const from = safe ? 0.48 : 0.62;
+      const b = ctx.createLinearGradient(0, H, 0, H * from);
+      b.addColorStop(0, `rgba(${bg},0.95)`);
+      if (safe) b.addColorStop(0.62, `rgba(${bg},0.8)`);
+      b.addColorStop(1, `rgba(${bg},0)`);
+      ctx.fillStyle = b;
+      ctx.fillRect(0, H * from, W, H * (1 - from));
+      const to = safe ? 0.26 : 0.2;
+      const tp = ctx.createLinearGradient(0, 0, 0, H * to);
+      tp.addColorStop(0, `rgba(${bg},0.85)`);
+      if (safe) tp.addColorStop(0.55, `rgba(${bg},0.6)`);
+      tp.addColorStop(1, `rgba(${bg},0)`);
+      ctx.fillStyle = tp;
+      ctx.fillRect(0, 0, W, H * to);
+    }
     if (fade > 0) {
-      ctx.fillStyle = `rgba(0,0,0,${fade})`;
+      ctx.fillStyle = `rgba(${bg},${fade})`;
       ctx.fillRect(0, 0, W, H);
     }
   }
@@ -126,13 +188,17 @@ export function createHud(canvas, config, look) {
   return {
     update(t, active, camera) {
       ctx.clearRect(0, 0, W, H);
+      // Areas already holding text this frame, so globe labels can avoid them.
+      const boxes = [];
+      const hits = (x, y, w, h) => boxes.some((b) => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
       drawVignette(span(t, timeline.duration - 0.8, timeline.duration));
 
       // ---- opening title -----------------------------------------------------
       const [io, iy] = enterExit(t, 0.4, timeline.intro + 0.2, 0.9, 0.6);
       if (io > 0) {
-        const cy = H / 2 + iy * rem;
-        if (show.brand) text('FLYBY', W / 2, cy - 4.4 * rem, { size: rem, weight: 700, family: FONTS.display, color: accent, spacing: 0.5, align: 'center', alpha: io });
+        // Tall frames: below the globe, not across it.
+        const cy = H * (aspect < 0.7 ? 0.6 : 0.5) + iy * rem;
+        if (show.brand) brand(W / 2, cy - (useLogo ? 5.2 : 4.4) * rem, 2.8 * rem, { align: 'center', alpha: io, textSize: rem });
         if (show.title) {
           const size = fit(title, (portrait ? 4 : 5.2) * rem, W - 2 * pad, 700, FONTS.display);
           text(title, W / 2, cy, { size, weight: 700, family: FONTS.display, align: 'center', alpha: io, shadow: 3 });
@@ -143,10 +209,14 @@ export function createHud(canvas, config, look) {
       // ---- corner brand + title ---------------------------------------------------
       const live = Math.min(span(t, timeline.intro - 0.2, timeline.intro + 0.6), 1 - span(t, timeline.flightsEnd, timeline.flightsEnd + 0.6));
       if (live > 0) {
-        const by = (portrait ? (feed ? 2.6 : 4) : 3.2) * rem + 0.5 * rem;
+        const by = topY;
         let bx = pad;
-        if (show.brand) bx += text('FLYBY', bx, by, { size: 0.85 * rem, weight: 700, family: FONTS.display, color: accent, spacing: 0.35, alpha: live }) + 1.1 * rem;
-        if (show.title) text(title.toUpperCase(), bx, by, { size: 0.85 * rem, spacing: 0.22, alpha: live * 0.7 });
+        if (show.brand) bx += brand(bx, by, 2.0 * rem, { alpha: live, textSize: 0.85 * rem }) + 1.1 * rem;
+        if (show.title) {
+          const size = fit(title.toUpperCase(), 0.85 * rem, W - pad - bx, 400, FONTS.body, 0.22);
+          text(title.toUpperCase(), bx, by, { size, spacing: 0.22, alpha: live * 0.7 });
+        }
+        boxes.push({ x: 0, y: by - 1.4 * rem, w: W, h: 2.8 * rem });
       }
 
       // ---- running totals ----------------------------------------------------------
@@ -171,7 +241,7 @@ export function createHud(canvas, config, look) {
           [fmt(flightsNow), 'FLIGHTS'],
           [fmt(countriesNow), 'COUNTRIES'],
         ];
-        const bottom = H - (portrait ? (feed ? 2.8 : 4.5) : 3.6) * rem;
+        const bottom = footY;
         const numY = bottom - 0.72 * rem - 0.5 * rem - 1.05 * rem;
         const labY = bottom - 0.36 * rem;
         const widths = cols.map(([n, l]) => {
@@ -180,9 +250,12 @@ export function createHud(canvas, config, look) {
           ctx.font = `400 ${0.72 * rem}px ${FONTS.body}`;
           return Math.max(a, measure(l, 0.72 * rem, 0.3));
         });
+        boxes.push(portrait
+          ? { x: 0, y: numY - 1.6 * rem, w: W, h: H - numY + 1.6 * rem }
+          : { x: W - pad - widths.reduce((a, b) => a + b, 0) - 3 * rem * (cols.length - 1) - rem, y: numY - 1.6 * rem, w: W, h: H - numY + 1.6 * rem });
         if (portrait) {
           // Spread across the bottom, left-aligned columns.
-          const gap = (W - 2 * pad - widths.reduce((a, b) => a + b, 0)) / (cols.length - 1);
+          const gap = (W - pad - padR - widths.reduce((a, b) => a + b, 0)) / (cols.length - 1);
           let x = pad;
           cols.forEach(([n, l], i) => {
             text(n, x, numY, { size: 2.1 * rem, weight: 500, family: FONTS.display, alpha: live });
@@ -207,13 +280,14 @@ export function createHud(canvas, config, look) {
         const dur = seg.end - seg.start;
         const [co, cyOff] = enterExit(t, seg.start + 0.05, seg.end, Math.min(0.45, dur * 0.3), Math.min(0.3, dur * 0.2));
         if (co > 0) {
-          const maxW = portrait ? W - 2 * pad : Math.min(46 * rem, W * 0.55);
-          let y = H - (portrait ? (feed ? 9.5 : 14) : 3.6) * rem + cyOff * rem;
+          const maxW = portrait ? W - pad - padR : Math.min(46 * rem, W * 0.55);
+          let y = cardY + cyOff * rem;
+          const cardBottom = y;
           // Built from the bottom up so hidden lines leave no gaps.
           if (show.progress) {
             y -= 0.14 * rem;
             ctx.globalAlpha = co;
-            ctx.fillStyle = 'rgba(255,255,255,0.15)';
+            ctx.fillStyle = `rgba(${rgb(ink)},0.15)`;
             ctx.fillRect(pad, y, 18 * rem, 0.14 * rem);
             ctx.fillStyle = accent;
             ctx.shadowColor = accent;
@@ -227,7 +301,7 @@ export function createHud(canvas, config, look) {
             show.codes && show.names !== 'code' && `${f.from} → ${f.to}`,
             show.date && fmtDate(f.date),
             show.distance && `${fmt(dist(f.km))} ${units}`,
-            [show.airline && f.airline, show.flightNumber && f.flight].filter(Boolean).join(' '),
+            airlineLine(f),
           ].filter(Boolean);
           if (meta.length) {
             const line = meta.join('   ·   ');
@@ -250,7 +324,9 @@ export function createHud(canvas, config, look) {
           if (show.counter) {
             const idx = `${String(seg.index + 1).padStart(2, '0')} / ${String(segs.length).padStart(2, '0')}`;
             text(idx, pad, y - 0.45 * rem, { size: 0.9 * rem, weight: 500, family: FONTS.display, color: accent, spacing: 0.3, alpha: co });
+            y -= 1.2 * rem;
           }
+          boxes.push({ x: 0, y: y - 0.6 * rem, w: pad + maxW + rem, h: cardBottom - y + 1.6 * rem });
         }
 
         if (show.labels) {
@@ -264,9 +340,18 @@ export function createHud(canvas, config, look) {
             const p = project(pos, camera);
             const a = o * clamp01(p.facing * 4);
             const name = ap.city || ap.name;
+            // Measure first: the label goes right of the airport, or left of
+            // it near the frame edge, and is skipped where text already sits.
+            ctx.font = `500 ${1.15 * rem}px ${FONTS.display}`;
+            const nameW = measure(name, 1.15 * rem);
+            ctx.font = `400 ${0.8 * rem}px ${FONTS.body}`;
+            const codeW = show.codes ? 0.6 * rem + measure(code, 0.8 * rem, 0.2) : 0;
+            const w = nameW + codeW;
             let x = p.x + 1.1 * rem;
-            x += text(name, x, p.y, { size: 1.15 * rem, weight: 500, family: FONTS.display, alpha: a, shadow: 1 });
-            if (show.codes) text(code, x + 0.6 * rem, p.y, { size: 0.8 * rem, spacing: 0.2, color: accent, alpha: a, shadow: 1 });
+            if (x + w > W - pad) x = p.x - 1.1 * rem - w;
+            if (hits(x, p.y - 0.8 * rem, w, 1.6 * rem)) continue;
+            text(name, x, p.y, { size: 1.15 * rem, weight: 500, family: FONTS.display, alpha: a, shadow: 1 });
+            if (show.codes) text(code, x + nameW + 0.6 * rem, p.y, { size: 0.8 * rem, spacing: 0.2, color: accent, alpha: a, shadow: 1 });
           }
         }
       }
@@ -275,12 +360,12 @@ export function createHud(canvas, config, look) {
       if (show.summary && t > timeline.flightsEnd) {
         const o0 = timeline.flightsEnd + 0.6;
         const end = timeline.duration + 1;
-        const cy = H / 2 + (portrait ? -2 * rem : 0);
+        const cy = aspect < 0.7 ? H * 0.54 : H / 2 + (portrait ? -2 * rem : 0);
         const back = span(t, timeline.flightsEnd, timeline.flightsEnd + 1);
         const g = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, Math.max(W, H) * 0.6);
-        g.addColorStop(0, `rgba(0,0,0,${0.55 * back})`);
-        g.addColorStop(0.6, `rgba(0,0,0,${0.15 * back})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
+        g.addColorStop(0, `rgba(${shade},${0.55 * back})`);
+        g.addColorStop(0.6, `rgba(${shade},${0.15 * back})`);
+        g.addColorStop(1, `rgba(${shade},0)`);
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, W, H);
 
@@ -317,7 +402,19 @@ export function createHud(canvas, config, look) {
         if (show.brand) {
           [o, dy] = enterExit(t, o0 + 2.2, end, 0.8);
           const fy = cy + 2.4 * rem + rows.length * 5.4 * rem + 1.6 * rem;
-          text('MADE WITH FLYBY', W / 2, fy + dy * rem, { size: 0.8 * rem, spacing: 0.45, align: 'center', alpha: o * 0.45 });
+          if (useLogo) {
+            // "MADE WITH" followed by the logo, centered as one line.
+            const size = 0.75 * rem;
+            ctx.font = `400 ${size}px ${FONTS.body}`;
+            const tw = measure('MADE WITH', size, 0.45);
+            const lh = 1.5 * rem;
+            const gap = 0.8 * rem;
+            const x0 = W / 2 - (tw + gap + lh * LOGO_ASPECT.full) / 2;
+            text('MADE WITH', x0, fy + dy * rem, { size, spacing: 0.45, alpha: o * 0.55 });
+            brand(x0 + tw + gap, fy + dy * rem, lh, { alpha: o * 0.85 });
+          } else {
+            text('MADE WITH FLYBY', W / 2, fy + dy * rem, { size: 0.8 * rem, spacing: 0.45, align: 'center', alpha: o * 0.45 });
+          }
         }
       }
     },

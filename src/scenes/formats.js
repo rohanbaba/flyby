@@ -5,6 +5,7 @@ export const FORMATS = { wide: '16:9', youtube: '16:9', reel: '9:16', story: '9:
 const even = (n) => Math.round(n / 2) * 2; // video encoders need even sizes
 
 export function frameSize(format = 'wide', short = 1080, exact) {
+  short = even(short);
   if (exact) {
     const m = String(exact).match(/^(\d+)x(\d+)$/i);
     if (!m) throw new Error('Size must look like 1080x1920');

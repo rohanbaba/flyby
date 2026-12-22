@@ -23,9 +23,11 @@ await build({
 const copies = [
   ['web/index.html', 'index.html'],
   ['web/style.css', 'style.css'],
+  ['web/thumbs', 'thumbs'],
   ['assets/earth', 'assets/earth'],
   ['data/generated/airports.json', 'data/airports.json'],
   ['data/generated/land-dots.json', 'data/land-dots.json'],
+  ['data/generated/world.json', 'data/world.json'],
   ['data/sample/sample-flights.csv', 'data/sample-flights.csv'],
   ['node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2', 'fonts/inter-latin-400-normal.woff2'],
   ['node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2', 'fonts/inter-latin-500-normal.woff2'],

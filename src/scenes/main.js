@@ -7,8 +7,10 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { LOOKS } from './looks.js';
+import { resolveLook } from './looks.js';
+import { loadLogoImage } from './brand.js';
 import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
+import { buildOutlineGlobe, buildHologramGlobe, buildHexGlobe, buildMapGlobe, buildReliefGlobe } from './views.js';
 import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, lerpLon, clamp01 } from './geo.js';
 import { createHud, FONTS } from './hud.js';
 import { buildMarker, orientMarker } from './markers.js';
@@ -29,8 +31,14 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// Dark themes add light (glow). Light themes and bright globes paint
+// normally, since added light disappears against something bright.
+const solid = (look) => look.theme === 'light' || look.solid;
+const blendFor = (look) => (solid(look) ? THREE.NormalBlending : THREE.AdditiveBlending);
+
 function arcMaterial(look) {
   return new THREE.ShaderMaterial({
+    defines: solid(look) ? { LIGHT: 1 } : {},
     uniforms: {
       uHead: { value: 0 },
       uActive: { value: 0 },
@@ -49,10 +57,14 @@ function arcMaterial(look) {
         float tail = smoothstep(uHead - 0.45, uHead, vU);
         float k = mix(uDim, 1.6, tail * uActive);
         vec3 c = mix(uA, uB, pow(vU, 1.5) * 0.6 + tail * 0.4 * uActive);
-        gl_FragColor = vec4(c * k, 1.0);
+        #ifdef LIGHT
+          gl_FragColor = vec4(c, clamp(k * 2.6, 0.0, 1.0));
+        #else
+          gl_FragColor = vec4(c * k, 1.0);
+        #endif
       }`,
     transparent: true,
-    blending: THREE.AdditiveBlending,
+    blending: blendFor(look),
     depthWrite: false,
   });
 }
@@ -64,7 +76,7 @@ function ringMesh(look) {
       color: new THREE.Color(look.ring),
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: blendFor(look),
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
@@ -76,6 +88,19 @@ function placeOnSurface(obj, lat, lon, r = 1.003) {
   const p = latLonToVec3(lat, lon, r);
   obj.position.copy(p);
   obj.lookAt(p.clone().multiplyScalar(2));
+}
+
+// Is the Earth (unit sphere) between the camera and point p? Markers are
+// drawn without depth testing, so they must be hidden by hand.
+function behindGlobe(cam, p) {
+  const d = p.clone().sub(cam);
+  const a = d.dot(d);
+  const b = 2 * cam.dot(d);
+  const c = cam.dot(cam) - 1;
+  const disc = b * b - 4 * a * c;
+  if (disc <= 0) return false;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t > 0 && t < 0.999;
 }
 
 // Where the camera should be to frame one flight.
@@ -100,8 +125,25 @@ export async function loadFonts() {
 // container: element the canvases go into (defaults to #stage).
 export async function setup(config, container = document.getElementById('stage')) {
   destroy();
+  // Canvases and the GPU context made by a setup that fails part way are
+  // removed here, since destroy() only knows about a finished setup.
+  const before = new Set(container.children);
+  try {
+    await build(config, container);
+  } catch (e) {
+    for (const el of [...container.children]) {
+      if (before.has(el)) continue;
+      if (el.tagName === 'CANVAS') el.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+      el.remove();
+    }
+    state = null;
+    throw e;
+  }
+}
+
+async function build(config, container) {
   const { width, height, flights, timeline, look: lookName, assetBase } = config;
-  const look = LOOKS[lookName] || LOOKS.neon;
+  const look = resolveLook(lookName, config.theme, config.color);
   const aspect = width / height;
   const pixelScale = height / 1080;
 
@@ -121,26 +163,33 @@ export async function setup(config, container = document.getElementById('stage')
   const camera = new THREE.PerspectiveCamera(aspect < 1 ? 50 : 35, aspect, 0.01, 200);
   // Tall formats: lift the globe into the upper part of the frame, leaving
   // the lower part for the flight card and stats.
-  if (aspect < 1) camera.setViewOffset(width, height, 0, height * 0.18 * (1 - aspect) / 0.44, width, height);
+  // Square formats get a smaller lift, since their text is stacked too.
+  if (aspect < 1.25) camera.setViewOffset(width, height, 0, height * 0.18 * clamp01((1.25 - aspect) / 0.69), width, height);
 
-  const globe =
-    look.globe === 'realistic'
-      ? await buildRealisticGlobe(look, assetBase, pixelScale)
-      : buildDotGlobe(look, config.landDots, pixelScale);
+  const size = [width, height];
+  const globe = await {
+    realistic: () => buildRealisticGlobe(look, assetBase, pixelScale),
+    dots: () => buildDotGlobe(look, config.landDots, pixelScale),
+    outline: () => buildOutlineGlobe(look, config, pixelScale, size),
+    hologram: () => buildHologramGlobe(look, config, pixelScale, size),
+    hex: () => buildHexGlobe(look, config, pixelScale),
+    map: () => buildMapGlobe(look, config, pixelScale, size),
+    relief: () => buildReliefGlobe(look, config, pixelScale, size, assetBase),
+  }[look.globe]();
   scene.add(globe.group);
 
   // Markers live in their own scene, drawn after the bloom pass so their
   // shapes stay crisp instead of dissolving into glow.
   const markerScene = new THREE.Scene();
   const glow = glowTexture();
-  const tubeRadius = look.globe === 'realistic' ? 0.0042 : 0.0032;
+  const tubeRadius = (look.globe === 'realistic' ? 0.0042 : 0.0032) * (solid(look) ? 1.35 : 1);
   const arcs = flights.map((f) => {
     const { points, angle } = arcPoints(f.fromAirport, f.toAirport);
     const curve = new THREE.CatmullRomCurve3(points);
     const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 200, tubeRadius, 8, false), arcMaterial(look));
     scene.add(mesh);
     const head = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.head), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+      new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.head), blending: blendFor(look), depthWrite: false, transparent: true }),
     );
     head.visible = false;
     scene.add(head);
@@ -163,7 +212,7 @@ export async function setup(config, container = document.getElementById('stage')
     for (const [code, ap] of [[f.from, f.fromAirport], [f.to, f.toAirport]]) {
       if (airportDots.has(code)) continue;
       const s = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.ring), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }),
+        new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.ring), blending: blendFor(look), depthWrite: false, transparent: true, opacity: 0 }),
       );
       s.position.copy(latLonToVec3(ap.lat, ap.lon, 1.004));
       s.scale.setScalar(0.035);
@@ -192,14 +241,15 @@ export async function setup(config, container = document.getElementById('stage')
   composer.setPixelRatio(1);
   composer.setSize(width, height);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), look.bloom.strength, look.bloom.radius, look.bloom.threshold));
+  if (look.bloom) composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), look.bloom.strength, look.bloom.radius, look.bloom.threshold));
   const markerPass = new RenderPass(markerScene, camera);
   markerPass.clear = false;
   composer.addPass(markerPass);
   composer.addPass(new OutputPass());
 
   await loadFonts();
-  const hud = createHud(hudCanvas, config, look);
+  const logo = await loadLogoImage(look.theme);
+  const hud = createHud(hudCanvas, config, look, logo);
 
   state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
   // Draw one frame so shaders compile before timing starts.
@@ -286,7 +336,7 @@ export function renderAt(t) {
 
     const flying = t >= flyStart && t <= flyEnd;
     arc.head.visible = flying;
-    if (arc.marker) arc.marker.visible = flying;
+    if (arc.marker) arc.marker.visible = flying && !behindGlobe(s.camera.position, arc.curve.getPointAt(Math.min(Math.max(fly, 0.001), 0.999)));
     if (flying) {
       const at = Math.min(Math.max(fly, 0.001), 0.999);
       const pos = arc.curve.getPointAt(at);

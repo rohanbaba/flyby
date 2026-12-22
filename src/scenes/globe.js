@@ -1,10 +1,11 @@
-// Builds the two kinds of globe: a stylized dotted globe and a realistic
-// Earth with day/night lighting, city lights and clouds.
+// Builds the dotted globe and the satellite globes (day and night, full
+// daylight, city lights, terrain; with or without clouds). The map-like
+// globes are in views.js.
 import * as THREE from 'three';
 import { latLonToVec3 } from './geo.js';
 
 const loader = new THREE.TextureLoader();
-const load = (url, srgb = true) =>
+export const load = (url, srgb = true) =>
   new Promise((resolve, reject) =>
     loader.load(
       url,
@@ -18,10 +19,11 @@ const load = (url, srgb = true) =>
     ),
   );
 
-function atmosphere(color, scale, power, intensity) {
+export function atmosphere(color, scale, power, intensity, light = false) {
   return new THREE.Mesh(
     new THREE.SphereGeometry(scale, 96, 96),
     new THREE.ShaderMaterial({
+      defines: light ? { LIGHT: 1 } : {},
       uniforms: { uColor: { value: new THREE.Color(color) }, uPower: { value: power }, uIntensity: { value: intensity } },
       vertexShader: /* glsl */ `
         varying vec3 vNormal;
@@ -36,10 +38,15 @@ function atmosphere(color, scale, power, intensity) {
           // Back faces of a larger sphere: brightest at the planet's edge,
           // fading smoothly into space.
           float g = pow(clamp(0.62 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 0.0, 1.0), uPower) * uIntensity;
-          gl_FragColor = vec4(uColor * g, g);
+          #ifdef LIGHT
+            // On a bright background, a soft tint instead of added light.
+            gl_FragColor = vec4(uColor, clamp(g * 0.7, 0.0, 1.0));
+          #else
+            gl_FragColor = vec4(uColor * g, g);
+          #endif
         }`,
       side: THREE.BackSide,
-      blending: THREE.AdditiveBlending,
+      blending: light ? THREE.NormalBlending : THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
     }),
@@ -78,6 +85,29 @@ function starfield(count, seed = 7) {
   );
 }
 
+export function addStars(group, look, count, seed, pixelScale) {
+  if (!look.stars) return;
+  const stars = starfield(count, seed);
+  stars.material.uniforms.uScale.value = pixelScale;
+  group.add(stars);
+}
+
+// Latitude and longitude lines every 15 degrees, just above the surface.
+// The ocean sphere hides the lines on the far side.
+export function graticule(color, opacity) {
+  const pts = [];
+  const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  for (let lat = -75; lat <= 75; lat += 15) {
+    for (let lon = -180; lon < 180; lon += 3) seg(latLonToVec3(lat, lon, 1.001), latLonToVec3(lat, lon + 3, 1.001));
+  }
+  for (let lon = -180; lon < 180; lon += 15) {
+    for (let lat = -84; lat < 84; lat += 3) seg(latLonToVec3(lat, lon, 1.001), latLonToVec3(lat + 3, lon, 1.001));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity, depthWrite: false }));
+}
+
 export function buildDotGlobe(look, landDots, pixelScale) {
   const group = new THREE.Group();
 
@@ -86,6 +116,7 @@ export function buildDotGlobe(look, landDots, pixelScale) {
     new THREE.Mesh(
       new THREE.SphereGeometry(1, 128, 128),
       new THREE.ShaderMaterial({
+        defines: look.theme === 'light' ? { LIGHT: 1 } : {},
         uniforms: { uOcean: { value: new THREE.Color(look.ocean) }, uRim: { value: new THREE.Color(look.rim) } },
         vertexShader: /* glsl */ `
           varying vec3 vNormal; varying vec3 vView;
@@ -95,7 +126,13 @@ export function buildDotGlobe(look, landDots, pixelScale) {
         fragmentShader: /* glsl */ `
           uniform vec3 uOcean; uniform vec3 uRim; varying vec3 vNormal; varying vec3 vView;
           void main() { float f = pow(1.0 - max(dot(vNormal, vView), 0.0), 3.0);
-            gl_FragColor = vec4(uOcean + uRim * f * 0.3, 1.0); }`,
+            #ifdef LIGHT
+              // Bright globe: tint toward the rim color so its edge reads.
+              gl_FragColor = vec4(mix(uOcean, uRim, f * 0.55), 1.0);
+            #else
+              gl_FragColor = vec4(uOcean + uRim * f * 0.3, 1.0);
+            #endif
+          }`,
       }),
     ),
   );
@@ -130,10 +167,9 @@ export function buildDotGlobe(look, landDots, pixelScale) {
     }),
   );
   group.add(dots);
-  group.add(atmosphere(look.atmosphere, 1.18, 4.0, 0.9));
-  const stars = starfield(2500);
-  stars.material.uniforms.uScale.value = pixelScale;
-  group.add(stars);
+  if (look.grid) group.add(graticule(look.grid, look.theme === 'light' ? 0.9 : 0.55));
+  group.add(atmosphere(look.atmosphere, 1.18, 4.0, 0.9, look.theme === 'light'));
+  addStars(group, look, 2500, 7, pixelScale);
   return { group, update() {} };
 }
 
@@ -148,12 +184,16 @@ const NOISE_GLSL = /* glsl */ `
   float fbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }
 `;
 
-// Only NASA imagery is used (public domain): Blue Marble for daytime and
-// Black Marble for city lights. Oceans, clouds and stars are generated.
+// Imagery is public domain: NASA Blue Marble for daytime, NASA Black Marble
+// for city lights, Natural Earth for terrain. Clouds and stars are generated.
+// look.sun: 'side' (part day, part night), 'full' (all daylight) or 'none'
+// (all night, city lights only). look.clouds: true or false.
 export async function buildRealisticGlobe(look, assetBase, pixelScale) {
+  const full = look.sun === 'full';
+  // Full daylight never shows the night side, so skip that download.
   const [day, night] = await Promise.all([
-    load(`${assetBase}/earth-blue-marble.jpg`),
-    load(`${assetBase}/earth-night.jpg`),
+    load(`${assetBase}/${look.image || 'earth-blue-marble.jpg'}`),
+    full ? null : load(`${assetBase}/earth-night.jpg`),
   ]);
   const group = new THREE.Group();
   const sun = { value: new THREE.Vector3(1, 0.3, 0.5).normalize() };
@@ -161,6 +201,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(1, 192, 192),
     new THREE.ShaderMaterial({
+      defines: { ...(full ? { FULL_DAY: 1 } : {}), ...(look.sun === 'none' ? { ALL_NIGHT: 1 } : {}), ...(look.image ? { MAP: 1 } : {}) },
       uniforms: { uDay: { value: day }, uNight: { value: night }, uSun: sun, uAtmo: { value: new THREE.Color(look.atmosphere) } },
       vertexShader: /* glsl */ `
         varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
@@ -172,13 +213,34 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
         varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
         void main() {
           vec3 n = normalize(vNormal);
+          #ifdef FULL_DAY
+            // Even daylight: bright all over, a little softer at the edge.
+            vec3 c = texture2D(uDay, vUv).rgb;
+            float face = max(dot(n, vView), 0.0);
+            #ifndef MAP
+              c = pow(c, vec3(0.8)) * 1.18;
+              float sea = smoothstep(0.01, 0.06, c.b - max(c.r, c.g));
+              c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(uSun + vView)), 0.0), 40.0) * sea * 0.35;
+            #endif
+            c *= 0.62 + 0.38 * smoothstep(0.0, 0.75, max(dot(n, uSun), 0.0));
+            gl_FragColor = vec4(c + uAtmo * pow(1.0 - face, 2.5) * 0.7, 1.0);
+            return;
+          #endif
           float light = dot(n, uSun);
           float dayMix = smoothstep(-0.18, 0.3, light);
+          #ifdef ALL_NIGHT
+            dayMix = 0.0;
+          #endif
           vec3 dayCol = texture2D(uDay, vUv).rgb;
           vec3 lit = dayCol * (0.06 + 0.95 * pow(max(light, 0.0), 0.8));
-          // Keep only the city lights from the night image, in a warm sodium tint.
-          float lum = dot(texture2D(uNight, vUv).rgb, vec3(0.299, 0.587, 0.114));
-          vec3 nightCol = vec3(1.0, 0.72, 0.38) * smoothstep(0.24, 0.8, lum) * 2.0 + dayCol * 0.015;
+          // Keep only the city lights from the night image, in a warm sodium
+          // tint. The image is dark and bluish: cities are its only red parts.
+          float city = smoothstep(0.015, 0.16, texture2D(uNight, vUv).r);
+          vec3 nightCol = vec3(1.0, 0.72, 0.38) * city * 1.7 + dayCol * 0.015;
+          #ifdef ALL_NIGHT
+            // Moonlight, so coastlines still read between the cities.
+            nightCol += dot(dayCol, vec3(0.333)) * vec3(0.10, 0.17, 0.34);
+          #endif
           vec3 col = mix(nightCol, lit, dayMix);
           // Sun glint on oceans (water = where blue clearly dominates).
           float water = smoothstep(0.01, 0.06, dayCol.b - max(dayCol.r, dayCol.g));
@@ -197,6 +259,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
   const cloudMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1.006, 160, 160),
     new THREE.ShaderMaterial({
+      defines: full ? { FULL_DAY: 1 } : {},
       uniforms: cloudUniforms,
       vertexShader: /* glsl */ `
         varying vec3 vPos; varying vec3 vNormal;
@@ -212,17 +275,18 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
           float c = fbm(q * 1.4 + warp * 1.6 + uTime * 0.01);
           float cover = smoothstep(0.52, 0.78, c) * 0.85;
           float l = smoothstep(-0.15, 0.35, dot(normalize(vNormal), uSun));
+          #ifdef FULL_DAY
+            l = max(l, 0.75);
+          #endif
           gl_FragColor = vec4(vec3(1.0) * (0.04 + 0.96 * l), cover * (0.2 + 0.8 * l));
         }`,
       transparent: true,
       depthWrite: false,
     }),
   );
-  group.add(cloudMesh);
-  group.add(atmosphere(look.atmosphere, 1.1, 4.5, 1.1));
-  const stars = starfield(4000, 11);
-  stars.material.uniforms.uScale.value = pixelScale;
-  group.add(stars);
+  if (look.clouds) group.add(cloudMesh);
+  group.add(atmosphere(look.atmosphere, 1.1, 4.5, 1.1, look.theme === 'light'));
+  addStars(group, look, 4000, 11, pixelScale);
 
   return {
     group,
@@ -231,7 +295,9 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
     update(t, camera) {
       const c = camera.position.clone().normalize();
       const side = new THREE.Vector3(0, 1, 0).cross(c).normalize();
-      sun.value.copy(c.multiplyScalar(0.12).add(side.multiplyScalar(-1)).add(new THREE.Vector3(0, 0.2, 0)).normalize());
+      // Full daylight: the sun sits behind the camera, off to one side.
+      const front = full ? 1.6 : 0.12;
+      sun.value.copy(c.multiplyScalar(front).add(side.multiplyScalar(-1)).add(new THREE.Vector3(0, 0.2, 0)).normalize());
       cloudMesh.rotation.y = t * 0.004;
       cloudUniforms.uTime.value = t;
     },

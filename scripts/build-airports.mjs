@@ -1,5 +1,5 @@
 // Builds data/generated/airports.json from the public-domain OurAirports
-// dataset: IATA code -> name, city, country, latitude, longitude.
+// dataset: IATA code -> name, city, country, latitude, longitude, ICAO code.
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseCsvObjects } from '../src/ingest/csv.js';
 
@@ -30,6 +30,7 @@ for (const a of parseCsvObjects(airportsCsv)) {
     cc: a.iso_country,
     lat: +(+a.latitude_deg).toFixed(4),
     lon: +(+a.longitude_deg).toFixed(4),
+    ...(/^[A-Z]{4}$/.test(a.icao_code || a.gps_code) ? { icao: a.icao_code || a.gps_code } : {}),
     r: rank[a.type] || 0,
   };
   // Some codes appear twice (heliports etc.): keep the biggest airport.

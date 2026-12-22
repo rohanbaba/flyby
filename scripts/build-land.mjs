@@ -32,3 +32,8 @@ for (let lat = -85; lat <= 85; lat += STEP) {
 }
 await writeFile(new URL('../data/generated/land-dots.json', import.meta.url), JSON.stringify(dots));
 console.log(`land-dots.json: ${dots.length / 2} dots`);
+
+// Country shapes for the outline, map, hex and relief views.
+const world = await readFile(require.resolve('world-atlas/countries-50m.json'), 'utf8');
+await writeFile(new URL('../data/generated/world.json', import.meta.url), world);
+console.log('world.json: country shapes');

@@ -9,18 +9,30 @@
 import { readFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as esbuild from 'esbuild';
 import { chromium } from 'playwright';
-import { parseFlights, filterFlights, summarize } from '../ingest/flights.js';
+import { parseFlights, filterFlights, summarize, describeSummary } from '../ingest/flights.js';
 import { buildTimeline } from '../scenes/timeline.js';
-import { LOOKS } from '../scenes/looks.js';
+import { LOOKS, LOOK_ALIASES, PALETTES, THEMES, needsDots, needsWorld } from '../scenes/looks.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../scenes/options.js';
 import { frameSize } from '../scenes/formats.js';
 
+// Problems with the input or options print one clear line, not a stack trace.
+// Set FLYBY_DEBUG=1 to see the full trace.
+for (const ev of ['uncaughtException', 'unhandledRejection']) {
+  process.on(ev, (e) => {
+    console.error(`\nflyby: ${e?.message || e}`);
+    if (process.env.FLYBY_DEBUG) console.error(e?.stack);
+    process.exit(1);
+  });
+}
+
+// Paths are shown relative to the current folder when inside it.
+const shown = (p) => (path.relative(process.cwd(), p).startsWith('..') ? p : path.relative(process.cwd(), p));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const HELP = `Flyby: turn your flight history into a cinematic video.
@@ -32,7 +44,11 @@ Options:
   --to <date>         only flights on or before this date
   --trip <name>       only flights tagged with this trip
   --title <text>      title shown at the start and end
-  --look <name>       ${Object.keys(LOOKS).join(' | ')}   (default neon)
+  --look <name>       the kind of globe (default neon):
+${Object.entries(LOOKS).map(([k, v]) => `                        ${k.padEnd(10)} ${v.about}`).join('\n')}
+  --color <name>      ${Object.keys(PALETTES).join(' | ')}
+                      (for neon, outline, hologram, hex and blueprint)
+  --theme <name>      dark | light   (default dark)
   --marker <name>     plane | dot | rocket | paper | bird | hero   (default plane)
   --format <name>     wide (16:9) | reel (9:16, Reels/Stories/TikTok/Shorts)
                       | feed (4:5, Instagram feed) | square (1:1)
@@ -43,33 +59,56 @@ Options:
   --max <seconds>     target maximum length (default 90)
   --out <file>        output path (default output/flyby-<look>-<format>.mp4)
   --stills <t,t,...>  render PNG frames at these times (seconds) instead of a video
+                      (into output/, or the folder given with --out)
 
 What's on screen:
   --show <items>      turn items on, comma separated
   --hide <items>      turn items off, comma separated
                       items: ${Object.keys(SHOW_LABELS).join(', ')}
-                      (on by default: all except date)
+                      (on by default: all except date; safeArea is for reels only)
   --names <style>     route names: city (Mumbai) | airport (full name) | code (BOM)
+  --airline <style>   airline as: name (IndiGo 6E5099) | code (6E5099)
+  --brand <style>     Flyby mark as: logo | text   (hide it with --hide brand)
   --units <unit>      km | mi
 `;
 
 const { values: args } = parseArgs({
+  allowNegative: true,
   options: {
     input: { type: 'string' }, year: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
-    trip: { type: 'string' }, title: { type: 'string' }, look: { type: 'string', default: 'neon' }, marker: { type: 'string', default: 'plane' },
+    trip: { type: 'string' }, title: { type: 'string' }, look: { type: 'string', default: 'neon' }, color: { type: 'string' }, marker: { type: 'string', default: 'plane' },
     format: { type: 'string', default: 'wide' }, size: { type: 'string' }, height: { type: 'string', default: '1080' },
     fps: { type: 'string', default: '30' }, max: { type: 'string', default: '90' },
     out: { type: 'string' }, stills: { type: 'string' }, help: { type: 'boolean' },
     show: { type: 'string' }, hide: { type: 'string' }, names: { type: 'string' }, units: { type: 'string' },
+    theme: { type: 'string', default: 'dark' }, airline: { type: 'string' }, brand: { type: 'string' },
   },
 });
 if (args.help || !args.input) {
   console.log(HELP);
   process.exit(args.help ? 0 : 1);
 }
+// Names are not case sensitive: --look Neon works.
+for (const k of ['look', 'color', 'marker', 'theme', 'format', 'names', 'airline', 'brand', 'units']) {
+  if (typeof args[k] === 'string') args[k] = args[k].trim().toLowerCase();
+}
+// A number option, checked: must be a finite number within [min, max].
+function num(name, min, max = Infinity) {
+  const v = Number(args[name]);
+  if (args[name] === undefined || args[name] === '' || !Number.isFinite(v) || v < min || v > max) {
+    throw new Error(`--${name} must be a number from ${min}${max === Infinity ? ' up' : ` to ${max}`} (got "${args[name]}")`);
+  }
+  return v;
+}
+const fps = num('fps', 1, 120);
+const maxLen = num('max', 5);
+const shortSide = num('height', 144, 4320);
 const MARKER_NAMES = ['plane', 'dot', 'rocket', 'paper', 'bird', 'hero'];
 if (!MARKER_NAMES.includes(args.marker)) throw new Error(`Unknown marker "${args.marker}". Try: ${MARKER_NAMES.join(', ')}`);
-if (!LOOKS[args.look]) throw new Error(`Unknown look "${args.look}". Try: ${Object.keys(LOOKS).join(', ')}`);
+if (!LOOKS[args.look] && !LOOK_ALIASES[args.look]) throw new Error(`Unknown look "${args.look}". Try: ${Object.keys(LOOKS).join(', ')}`);
+if (args.color && !PALETTES[args.color]) throw new Error(`Unknown color "${args.color}". Try: ${Object.keys(PALETTES).join(', ')}`);
+if (args.color && !LOOKS[LOOK_ALIASES[args.look]?.[0] || args.look].colors) console.warn(`  note: --color has no effect on "${args.look}", which has its own colors`);
+if (!THEMES.includes(args.theme)) throw new Error(`Unknown theme "${args.theme}". Try: ${THEMES.join(', ')}`);
 
 // ---- What to show ----------------------------------------------------------
 const ALIASES = { dates: 'date', flight: 'flightNumber', 'flight-number': 'flightNumber', flightnumber: 'flightNumber', code: 'codes', label: 'labels', bar: 'progress', totals: 'stats' };
@@ -85,6 +124,14 @@ if (args.names) {
   if (!['city', 'airport', 'code'].includes(args.names)) throw new Error('--names must be city, airport or code');
   show.names = args.names;
 }
+if (args.airline) {
+  if (!['name', 'code'].includes(args.airline)) throw new Error('--airline must be name or code');
+  show.airlineAs = args.airline;
+}
+if (args.brand) {
+  if (!['logo', 'text'].includes(args.brand)) throw new Error('--brand must be logo or text');
+  show.brandStyle = args.brand;
+}
 if (args.units) {
   if (!['km', 'mi'].includes(args.units)) throw new Error('--units must be km or mi');
   show.units = args.units;
@@ -92,21 +139,52 @@ if (args.units) {
 
 // ---- Data -----------------------------------------------------------------
 const airports = JSON.parse(await readFile(path.join(ROOT, 'data/generated/airports.json'), 'utf8'));
+if (!existsSync(args.input)) throw new Error(`Cannot find the input file "${args.input}"`);
 const { flights: all, skipped } = parseFlights(await readFile(args.input, 'utf8'), airports);
 for (const s of skipped) console.warn(`  skipped line ${s.line}: ${s.reason}`);
+if (args.year && !/^\d{4}$/.test(args.year)) throw new Error(`--year must look like 2026 (got "${args.year}")`);
+for (const k of ['from', 'to']) {
+  if (args[k] && !/^\d{4}-\d{2}-\d{2}$/.test(args[k])) throw new Error(`--${k} must look like 2026-03-01 (got "${args[k]}")`);
+}
 const range = args.year ? { from: `${args.year}-01-01`, to: `${args.year}-12-31` } : {};
 const flights = filterFlights(all, { from: args.from || range.from, to: args.to || range.to, trip: args.trip });
-if (!flights.length) throw new Error('No flights match those filters.');
+if (!flights.length) {
+  const yrs = [...new Set(all.map((f) => f.date.slice(0, 4)))].sort();
+  throw new Error(`No flights match those filters. The file has flights in ${yrs.join(', ') || 'no year'}.`);
+}
 
 const years = [...new Set(flights.map((f) => f.date.slice(0, 4)))];
 const summary = summarize(flights);
 const title = args.title || (args.trip ? args.trip : years.length === 1 ? `${years[0]} in the air` : `${years[0]} to ${years.at(-1)}`);
-const subtitle = `${summary.flights} flights  ·  ${summary.countries} ${summary.countries === 1 ? 'country' : 'countries'}`;
-const timeline = buildTimeline(flights, { maxDuration: +args.max });
-console.log(`${flights.length} flights, ${summary.km.toLocaleString()} km, video ${timeline.duration.toFixed(1)}s`);
+const subtitle = describeSummary(summary);
+const timeline = buildTimeline(flights, { maxDuration: maxLen });
+console.log(`${flights.length} ${flights.length === 1 ? 'flight' : 'flights'}, ${summary.km.toLocaleString()} km, video ${timeline.duration.toFixed(1)}s`);
+if (timeline.duration > maxLen + 0.5) {
+  console.warn(`  note: ${flights.length} flights need at least ${Math.ceil(timeline.duration)}s, longer than --max ${maxLen}`);
+}
+
+// Stills: times in seconds, each within the video.
+const stills = args.stills?.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+  const t = Number(x);
+  if (!Number.isFinite(t) || t < 0) throw new Error(`--stills takes times in seconds like 5,20,60 (got "${x}")`);
+  if (t > timeline.duration) throw new Error(`--stills ${x} is past the end of the video (${timeline.duration.toFixed(1)}s)`);
+  return t;
+});
+if (args.stills !== undefined && !stills.length) throw new Error('--stills takes times in seconds like 5,20,60');
+
+// ffmpeg: FLYBY_FFMPEG, then the one on PATH, then the usual Homebrew places.
+// Each candidate is run once to make sure it actually works.
+let FFMPEG = null;
+if (!stills) {
+  for (const c of [process.env.FLYBY_FFMPEG, 'ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].filter(Boolean)) {
+    if (spawnSync(c, ['-version'], { stdio: 'ignore' }).status === 0) { FFMPEG = c; break; }
+  }
+  if (!FFMPEG) throw new Error('ffmpeg is missing or broken. Install it (brew install ffmpeg) or set FLYBY_FFMPEG to its path.');
+}
 
 // ---- Frame size -----------------------------------------------------------
-const [width, height] = frameSize(args.format, +args.height, args.size);
+const [width, height] = frameSize(args.format, shortSide, args.size);
+if (width < 64 || height < 64 || width > 8192 || height > 8192) throw new Error(`Frame size ${width}x${height} is out of range (64 to 8192 pixels a side)`);
 
 // ---- Serve the scene ------------------------------------------------------
 const bundle = await esbuild.build({
@@ -147,43 +225,52 @@ const page = await browser.newPage({ viewport: { width, height }, deviceScaleFac
 page.on('pageerror', (e) => console.error('page error:', e.message));
 page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()));
 await page.goto(base);
-const landDots = args.look && LOOKS[args.look].globe === 'dots'
-  ? JSON.parse(await readFile(path.join(ROOT, 'data/generated/land-dots.json'), 'utf8'))
-  : [];
+const data = async (name) => JSON.parse(await readFile(path.join(ROOT, 'data/generated', name), 'utf8'));
+const landDots = needsDots(args.look) ? await data('land-dots.json') : [];
+const world = needsWorld(args.look) ? await data('world.json') : null;
 // Send only what the page needs.
 const slim = flights.map((f) => ({
-  date: f.date, from: f.from, to: f.to, km: f.km, airline: f.airline, flight: f.flight,
+  date: f.date, from: f.from, to: f.to, km: f.km, airline: f.airline, airlineCode: f.airlineCode, flight: f.flight,
   fromAirport: { lat: f.fromAirport.lat, lon: f.fromAirport.lon, city: f.fromAirport.city, name: f.fromAirport.name, cc: f.fromAirport.cc },
   toAirport: { lat: f.toAirport.lat, lon: f.toAirport.lon, city: f.toAirport.city, name: f.toAirport.name, cc: f.toAirport.cc },
 }));
 await page.evaluate(async (cfg) => {
   await window.flyby.setup(cfg);
-}, { width, height, look: args.look, marker: args.marker, show, flights: slim, timeline, summary, title, subtitle, landDots, assetBase: '/assets/earth' });
+}, { width, height, look: args.look, color: args.color, theme: args.theme, marker: args.marker, show, flights: slim, timeline, summary, title, subtitle, landDots, world, assetBase: '/assets/earth' });
 
-const fmtName = args.size || `${args.format.replace(':', 'x')}`;
+const fmtName = (args.color ? `${args.color}-` : '') + (args.size || `${args.format.replace(':', 'x')}`) + (args.theme === 'light' ? '-light' : '');
 await mkdir(path.join(ROOT, 'output'), { recursive: true });
 
-if (args.stills) {
-  for (const t of args.stills.split(',').map(Number)) {
+if (stills) {
+  const dir = args.out ? path.resolve(args.out) : path.join(ROOT, 'output');
+  await mkdir(dir, { recursive: true });
+  for (const t of stills) {
     await page.evaluate((t) => window.flyby.renderAt(t), t);
-    const file = path.join(ROOT, 'output', `still-${args.look}-${fmtName}-${t}s.png`);
+    const file = path.join(dir, `still-${args.look}-${fmtName}-${t}s.png`);
     await page.screenshot({ path: file });
-    console.log(`wrote ${path.relative(ROOT, file)}`);
+    console.log(`wrote ${shown(file)}`);
   }
 } else {
-  const fps = +args.fps;
-  const out = args.out || path.join(ROOT, 'output', `flyby-${args.look}-${fmtName}.mp4`);
+  const out = path.resolve(args.out || path.join(ROOT, 'output', `flyby-${args.look}-${fmtName}.mp4`));
+  await mkdir(path.dirname(out), { recursive: true });
   const frames = Math.ceil(timeline.duration * fps);
-  const ff = spawn('ffmpeg', [
+  const ff = spawn(FFMPEG, [
     '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
     '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out,
   ], { stdio: ['pipe', 'inherit', 'inherit'] });
-  const done = new Promise((resolve, reject) => ff.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`ffmpeg exited ${c}`)))));
+  let ffDone = false;
+  const done = new Promise((resolve, reject) => ff.on('close', (c) => {
+    ffDone = true;
+    c === 0 ? resolve() : reject(new Error(`ffmpeg stopped with an error (exit ${c}); see its message above`));
+  }));
+  // If ffmpeg stops early, writing to it fails: let `done` report why.
+  ff.stdin.on('error', () => {});
   const started = Date.now();
   for (let i = 0; i < frames; i++) {
     await page.evaluate((t) => window.flyby.renderAt(t), i / fps);
     const buf = await page.screenshot({ type: 'jpeg', quality: 95 });
-    if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
+    if (ffDone) break;
+    if (!ff.stdin.write(buf)) await Promise.race([new Promise((r) => ff.stdin.once('drain', r)), done]);
     if (i % fps === 0 || i === frames - 1) {
       const rate = (i + 1) / ((Date.now() - started) / 1000);
       process.stdout.write(`\r  frame ${i + 1}/${frames}  (${rate.toFixed(1)} fps, ~${Math.round((frames - i) / rate)}s left)   `);
@@ -191,7 +278,7 @@ if (args.stills) {
   }
   ff.stdin.end();
   await done;
-  console.log(`\nwrote ${path.relative(process.cwd(), out)}`);
+  console.log(`\nwrote ${shown(out)}`);
 }
 
 await browser.close();

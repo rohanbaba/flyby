@@ -5,20 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Flyby: your flights as a cinematic video</title>
 <meta name="description" content="Turn your flight history into a cinematic globe video. Runs entirely on your device.">
-<meta name="theme-color" content="#05070d">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3fa" media="(prefers-color-scheme: light)">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="logo">FLYBY</div>
-  <div class="tag">Your flights as a cinematic video. Everything runs on your device; your data never leaves it.</div>
+  <div class="logo" id="logo" role="img" aria-label="Flyby"></div>
+  <div class="tag">Your flights as a Reel. Private: nothing leaves your device.</div>
 </header>
 
 <main class="layout">
   <section class="preview">
     <div class="frame" id="frame">
       <div class="stage" id="stage"></div>
-      <div class="empty" id="empty">
+      <div class="ig" id="ig" hidden aria-hidden="true">
+        <div class="ig-top"><i></i><i></i><i></i></div>
+        <div class="ig-who"><b></b><span>your_name</span></div>
+        <div class="ig-side"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.4-7 10-7 10z"/></svg><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 0-3.5 6.6L20 20l-.9-3.3A8 8 0 0 0 20 12z"/></svg><svg viewBox="0 0 24 24"><path d="M21 4 10 14M21 4l-7 17-4-7-7-4z"/></svg></div>
+        <div class="ig-cap"><span></span><span></span></div>
+      </div>
+      <button class="tap" id="tapBtn" aria-label="Play or pause"></button>
+      <div class="empty" id="empty" hidden>
         <p>Add your flights to begin</p>
         <button class="btn primary" id="sampleBtn2">Try with sample flights</button>
       </div>
@@ -28,35 +37,32 @@
       <button class="icon" id="playBtn" aria-label="Play or pause">▶</button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position">
       <span class="time" id="time">0:00 / 0:00</span>
+      <button class="chip" id="igBtn" aria-pressed="false" title="Show where Instagram puts its own buttons">IG view</button>
     </div>
-    <div class="export">
-      <button class="btn primary big" id="exportBtn" disabled>Create video</button>
-      <div class="progress" id="progress" hidden><div class="bar"><div id="progressFill"></div></div><span id="progressText"></span></div>
-      <div class="result" id="result" hidden>
-        <a class="btn" id="downloadLink" download>Download</a>
-        <button class="btn" id="shareBtn" hidden>Share</button>
-      </div>
-    </div>
+    <p class="note" id="lenNote" hidden></p>
   </section>
 
   <aside class="panel">
-    <details open>
-      <summary>1. Your flights</summary>
+    <nav class="tabs" id="tabs" role="tablist">
+      <button role="tab" data-tab="flights" class="on" aria-selected="true">Flights</button>
+      <button role="tab" data-tab="look" aria-selected="false">Look</button>
+      <button role="tab" data-tab="text" aria-selected="false">Text</button>
+      <button role="tab" data-tab="size" aria-selected="false">Size</button>
+    </nav>
+    <div class="controls" id="controls">
+
+    <section data-panel="flights">
       <label class="file">
         <input type="file" id="fileInput" accept=".csv,text/csv">
-        <span>Choose CSV file</span>
+        <span>Add my flights (CSV)</span>
       </label>
-      <button class="link" id="sampleBtn">or use sample flights</button>
       <p class="note" id="dataNote"></p>
+      <button class="link" id="sampleBtn">Use sample flights</button>
       <details class="help">
         <summary>How do I get my flights?</summary>
         <p><b>Flighty:</b> open Settings in the app and export your flights as CSV, then choose that file here.</p>
         <p><b>Any spreadsheet:</b> columns <code>date</code>, <code>from</code>, <code>to</code> (airport codes like BOM, SFO), optionally <code>airline</code>, <code>flight</code> and <code>trip</code>. Save as CSV.</p>
       </details>
-    </details>
-
-    <details open>
-      <summary>2. Which flights</summary>
       <div class="row">
         <label>Year<select id="year"></select></label>
         <label>Trip<select id="trip"></select></label>
@@ -66,13 +72,16 @@
         <label>To<input type="date" id="toDate"></label>
       </div>
       <label>Title<input type="text" id="title" placeholder="2026 in the air" maxlength="40"></label>
-    </details>
+    </section>
 
-    <details open>
-      <summary>3. Style</summary>
-      <div class="field">Look
-        <div class="seg" id="look">
-          <button data-v="neon" class="on">Neon</button><button data-v="aurum">Gold</button><button data-v="earth">Earth</button>
+    <section data-panel="look" hidden>
+      <div id="look"></div>
+      <div class="field" id="colorField">Color
+        <div class="swatches" id="color"></div>
+      </div>
+      <div class="field">Background
+        <div class="seg" id="theme">
+          <button data-v="dark" class="on">Dark</button><button data-v="light">Light</button>
         </div>
       </div>
       <div class="field">Flying
@@ -80,27 +89,44 @@
           <button data-v="plane" class="on">Plane</button><button data-v="dot">Glow dot</button><button data-v="rocket">Rocket</button><button data-v="paper">Paper plane</button><button data-v="bird">Bird</button><button data-v="hero">Hero</button>
         </div>
       </div>
-      <div class="field">Size
-        <div class="seg wrap" id="format">
-          <button data-v="wide" class="on">Wide 16:9</button><button data-v="reel">Reel 9:16</button><button data-v="feed">Feed 4:5</button><button data-v="square">Square 1:1</button>
-        </div>
-      </div>
-      <div class="row">
-        <label>Quality<select id="quality"><option value="720">720p (faster)</option><option value="1080" selected>1080p</option></select></label>
-        <label>Max length<select id="maxLen"><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90" selected>90 s</option><option value="150">2.5 min</option></select></label>
-      </div>
-    </details>
+    </section>
 
-    <details open>
-      <summary>4. What to show</summary>
+    <section data-panel="text" hidden>
+      <div class="checks" id="checks"></div>
       <div class="row">
         <label>Place names<select id="names"><option value="city">City (Mumbai)</option><option value="airport">Airport name</option><option value="code">Code (BOM)</option></select></label>
         <label>Units<select id="units"><option value="km">Kilometres</option><option value="mi">Miles</option></select></label>
       </div>
-      <div class="checks" id="checks"></div>
-    </details>
+      <div class="row">
+        <label>Airline as<select id="airlineAs"><option value="name">Name (IndiGo 6E5099)</option><option value="code">Code (6E5099)</option></select></label>
+        <label>Flyby mark as<select id="brandStyle"><option value="logo">Logo</option><option value="text">Text (FLYBY)</option></select></label>
+      </div>
+    </section>
 
-    <p class="foot">Open source on <a href="https://github.com/rohanbaba/flyby">GitHub</a>. Airport data: OurAirports. Earth imagery: NASA.</p>
+    <section data-panel="size" hidden>
+      <div class="shapes" id="format">
+        <button data-v="reel" class="on"><i style="--r:9/16"></i><b>Reel / Story</b><span>9:16</span></button>
+        <button data-v="feed"><i style="--r:4/5"></i><b>Post</b><span>4:5</span></button>
+        <button data-v="square"><i style="--r:1/1"></i><b>Square</b><span>1:1</span></button>
+        <button data-v="wide"><i style="--r:16/9"></i><b>YouTube</b><span>16:9</span></button>
+      </div>
+      <div class="row">
+        <label>Longest video<select id="maxLen"><option value="30">30 s</option><option value="45">45 s</option><option value="60" selected>60 s (one Story)</option><option value="90">90 s</option><option value="150">2.5 min</option></select></label>
+        <label>Quality<select id="quality"><option value="720">720p (faster)</option><option value="1080" selected>1080p (best)</option></select></label>
+      </div>
+    </section>
+    </div>
+
+    <div class="export">
+      <button class="btn primary big" id="exportBtn" disabled>Create my Reel</button>
+      <div class="progress" id="progress" hidden><div class="bar"><div id="progressFill"></div></div><span id="progressText"></span></div>
+      <div class="result" id="result" hidden>
+        <button class="btn primary big" id="shareBtn" hidden>Share to Instagram</button>
+        <a class="btn big" id="downloadLink" download>Save video</a>
+        <button class="btn big" id="againBtn" aria-label="Back to editing">Edit</button>
+      </div>
+    </div>
+    <p class="foot">Open source on <a href="https://github.com/rohanbaba/flyby">GitHub</a>. Airports: OurAirports. Imagery: NASA, Natural Earth.</p>
   </aside>
 </main>
 
