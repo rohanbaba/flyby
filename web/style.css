@@ -3,10 +3,10 @@
 @font-face { font-family: 'Grotesk'; font-weight: 500; font-display: swap; src: url('fonts/space-grotesk-latin-500-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Grotesk'; font-weight: 700; font-display: swap; src: url('fonts/space-grotesk-latin-700-normal.woff2') format('woff2'); }
 
-:root { --bg: #05070d; --panel: #0c111c; --line: #1c2433; --text: #e8edf5; --dim: #8a94a8; --accent: #78a7f2; --on-accent: #061329; --dash: #2d3a52; --logo-text: #ffffff; }
+:root { --bg: #0b1420; --panel: #121e2c; --line: #223345; --text: #e8f0f2; --dim: #8fa0b0; --accent: #10d5ae; --btn: #10d5ae; --on-btn: #06231f; --dash: #34495f; --logo-text: #ffffff; --logo-land: #17689c; --logo-rim: none; }
 /* The page follows the device's light or dark setting. */
 @media (prefers-color-scheme: light) {
-  :root { --bg: #eef3fa; --panel: #ffffff; --line: #d6e0ee; --text: #0d1b2e; --dim: #5b6b82; --accent: #1550a8; --on-accent: #ffffff; --dash: #a9bad3; --logo-text: #1550a8; }
+  :root { --bg: #f3faf6; --panel: #ffffff; --line: #d3e3dc; --text: #0d2436; --dim: #566b78; --accent: #0b7566; --dash: #9fbdb1; --logo-text: #0f3e63; --logo-land: #0d3e63; --logo-rim: #0d3e63; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -15,6 +15,8 @@ button, input, select { font: inherit; color: inherit; }
 .top { display: flex; align-items: center; gap: 16px; padding: 14px 24px; }
 .logo { color: var(--logo-text); line-height: 0; }
 .logo svg { height: 32px; width: auto; }
+.logo .land { fill: var(--logo-land); }
+.logo .rim { stroke: var(--logo-rim); }
 .tag { color: var(--dim); font-size: 13px; }
 
 /* Wide screens: the video on the left, controls beside it. */
@@ -75,7 +77,7 @@ button, input, select { font: inherit; color: inherit; }
 .result #againBtn { flex: 0 0 auto; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; color: var(--text); text-decoration: none; white-space: nowrap; }
-.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+.btn.primary { background: var(--btn); color: var(--on-btn); border-color: transparent; font-weight: 600; }
 .btn.big { padding: 15px 16px; font-size: 16px; border-radius: 14px; }
 .btn:disabled { opacity: .4; cursor: default; }
 .link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 6px 0; }
