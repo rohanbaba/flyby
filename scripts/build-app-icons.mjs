@@ -9,7 +9,7 @@ const page = await browser.newPage();
 const svg = logoSvg('icon').replace(/width="\d+" height="\d+"/, 'style="height:100%;display:block"');
 
 // k: how much of the picture's height the logo takes.
-async function draw(url, size, k, { bg = 'radial-gradient(circle at 50% 38%, #1b3563, #0b1730 70%)', round = false } = {}) {
+async function draw(url, size, k, { bg = 'radial-gradient(circle at 50% 38%, #1a3247, #0b1420 70%)', round = false } = {}) {
   await page.setViewportSize({ width: size, height: size });
   await page.setContent(`<style>html,body{margin:0;background:transparent}div{width:${size}px;height:${size}px;display:grid;place-items:center;background:${bg};${round ? 'border-radius:50%' : ''}}section{height:${size * k}px}</style><div><section>${svg}</section></div>`);
   await page.screenshot({ path: url.pathname, omitBackground: bg === 'none' || round });
@@ -17,7 +17,7 @@ async function draw(url, size, k, { bg = 'radial-gradient(circle at 50% 38%, #1b
 
 await draw(new URL('AppIcon.appiconset/AppIcon-512@2x.png', ios), 1024, 0.62);
 for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png']) {
-  await draw(new URL(`Splash.imageset/${f}`, ios), 2732, 0.09, { bg: '#05070d' });
+  await draw(new URL(`Splash.imageset/${f}`, ios), 2732, 0.09, { bg: '#0b1420' });
 }
 for (const [name, scale] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
   await draw(new URL(`mipmap-${name}/ic_launcher.png`, res), 48 * scale, 0.62);
