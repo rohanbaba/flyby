@@ -85,6 +85,72 @@ function findAirport(airports, code) {
   return iata ? [iata, airports[iata]] : [code, null];
 }
 
+// Builds one full flight from its few typed or stored facts. Returns
+// { flight } or { error }.
+export function makeFlight(rec, airports) {
+  const [from, a] = findAirport(airports, rec.from);
+  const [to, b] = findAirport(airports, rec.to);
+  if (!a || !b) return { error: `unknown airport ${!a ? from : to}` };
+  if (from === to) return { error: 'same origin and destination' };
+  const km = distanceKm(a, b);
+  const al = resolveAirline(rec.airline, rec.flight);
+  return {
+    flight: {
+      date: rec.date,
+      from,
+      to,
+      fromAirport: a,
+      toAirport: b,
+      airline: al.name, // IndiGo
+      airlineCode: rec.airlineCode || al.code, // 6E
+      flight: al.flight, // 6E5099
+      aircraft: rec.aircraft || '',
+      trip: rec.trip || '',
+      km,
+      // Rough block time from distance; local times in exports lack time zones.
+      minutes: Math.round(30 + (km / 820) * 60),
+    },
+  };
+}
+
+// The facts worth storing; everything else is worked out again on loading.
+export function toRecord(f) {
+  const rec = { date: f.date, from: f.from, to: f.to };
+  for (const k of ['airline', 'airlineCode', 'flight', 'aircraft', 'trip']) if (f[k]) rec[k] = f[k];
+  return rec;
+}
+
+// Adds imported flights to a list without repeating ones already there, so
+// the same (or a newer) export can be imported again. Two flights are the
+// same when date and route match and their flight numbers don't disagree.
+export function mergeFlights(existing, incoming) {
+  const out = [...existing];
+  const free = new Set(existing.keys());
+  let added = 0;
+  for (const f of incoming) {
+    let hit = -1;
+    for (const i of free) {
+      const e = existing[i];
+      if (e.date === f.date && e.from === f.from && e.to === f.to && (!e.flight || !f.flight || e.flight === f.flight)) {
+        hit = i;
+        if (e.flight === f.flight) break; // an exact match is best
+      }
+    }
+    if (hit < 0) {
+      out.push(f);
+      added++;
+      continue;
+    }
+    free.delete(hit);
+    const e = existing[hit];
+    // Fill in what was missing, keep what was there.
+    if (!e.flight && f.flight) out[hit] = { ...f, trip: e.trip || f.trip };
+    else if (!e.trip && f.trip) out[hit] = { ...e, trip: f.trip };
+  }
+  out.sort((x, y) => x.date.localeCompare(y.date));
+  return { flights: out, added };
+}
+
 export function parseFlights(csvText, airports) {
   const rows = parseCsvObjects(csvText);
   if (!rows.length) throw new Error('That file has no flights in it. Is it empty, or only a header row?');
@@ -110,30 +176,17 @@ export function parseFlights(csvText, airports) {
     if (diverted) to = diverted;
     if (!date) return skipped.push({ line, reason: `unreadable date "${r[cols.date]}"` });
     if (!from || !to) return skipped.push({ line, reason: `missing ${!from ? 'departure' : 'arrival'} airport` });
-    let a, b;
-    [from, a] = findAirport(airports, from);
-    [to, b] = findAirport(airports, to);
-    if (!a || !b) {
-      return skipped.push({ line, reason: `unknown airport ${!a ? from : to}` });
-    }
-    if (from === to) return skipped.push({ line, reason: 'same origin and destination' });
-    const km = distanceKm(a, b);
-    const al = resolveAirline(cols.airline ? r[cols.airline] : '', cols.flight ? r[cols.flight] : '');
-    flights.push({
+    const made = makeFlight({
       date,
       from,
       to,
-      fromAirport: a,
-      toAirport: b,
-      airline: al.name, // IndiGo
-      airlineCode: al.code, // 6E
-      flight: al.flight, // 6E5099
+      airline: cols.airline ? r[cols.airline] : '',
+      flight: cols.flight ? r[cols.flight] : '',
       aircraft: cols.aircraft ? r[cols.aircraft] : '',
       trip: cols.trip ? r[cols.trip] : '',
-      km,
-      // Rough block time from distance; local times in exports lack time zones.
-      minutes: Math.round(30 + (km / 820) * 60),
-    });
+    }, airports);
+    if (made.error) return skipped.push({ line, reason: made.error });
+    flights.push(made.flight);
   });
   flights.sort((x, y) => x.date.localeCompare(y.date));
   return { flights, skipped };

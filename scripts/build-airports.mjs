@@ -31,11 +31,13 @@ for (const a of parseCsvObjects(airportsCsv)) {
     lat: +(+a.latitude_deg).toFixed(4),
     lon: +(+a.longitude_deg).toFixed(4),
     ...(/^[A-Z]{4}$/.test(a.icao_code || a.gps_code) ? { icao: a.icao_code || a.gps_code } : {}),
-    r: rank[a.type] || 0,
+    r: Math.max(0, (rank[a.type] || 0) - (a.scheduled_service === 'yes' ? 0 : 1)),
   };
   // Some codes appear twice (heliports etc.): keep the biggest airport.
   if (!out[iata] || entry.r > out[iata].r) out[iata] = entry;
 }
-for (const v of Object.values(out)) delete v.r;
+// Keep the size (3 large, 2 medium) so search can list big airports first.
+// Scheduled service matters more than runway size, so airports without it drop one.
+for (const v of Object.values(out)) if (v.r < 2) delete v.r;
 await writeFile(new URL('../data/generated/airports.json', import.meta.url), JSON.stringify(out));
 console.log(`airports.json: ${Object.keys(out).length} airports`);

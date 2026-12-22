@@ -10,8 +10,13 @@ journey, and a closing summary of how far you went.
 ## Try it in your browser
 
 **https://rohanbaba.github.io/flyby/** works on desktop, Android and iPhone.
-Load your CSV, pick your flights and a style, preview it live, then tap
+Type in your flights (or import a CSV), pick a style, preview it live, then tap
 *Create video*. The video is made on your device; your data is never uploaded.
+
+Adding flights by hand is quick: type a city or airport code, pick the date,
+and the next flight starts where the last one landed. Your flights are saved
+on your device only (see the [privacy policy](https://rohanbaba.github.io/flyby/privacy.html)),
+and the Size tab has smaller video files for sharing.
 
 ## Looks
 

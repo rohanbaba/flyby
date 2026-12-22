@@ -50,9 +50,11 @@ for (const entry of TABLE.split(/[|\n]/).map((s) => s.trim()).filter(Boolean)) {
 // Returns { name, code, flight } where code is the IATA code when known.
 export function resolveAirline(raw = '', flight = '') {
   const key = raw.trim().toUpperCase();
-  const hit = BY_ICAO.get(key) || (key.length === 2 ? BY_IATA.get(key) : null);
+  let num = flight.replace(/[\s-]+/g, '').toUpperCase(); // "EK 501" -> EK501
+  let hit = BY_ICAO.get(key) || (key.length === 2 ? BY_IATA.get(key) : null);
+  // No airline given: the flight number says which one (EK501 is Emirates).
+  if (!key) hit = BY_IATA.get(num.match(/^([A-Z][A-Z0-9]|[0-9][A-Z])\d/)?.[1]) || null;
   const name = hit ? hit.name : raw.trim();
-  let num = flight.replace(/\s+/g, '').toUpperCase(); // "EK 501" -> EK501
   // Otherwise take the code from the flight number (EK501), else a short raw code.
   const prefix = num.match(/^([A-Z][A-Z0-9]|[0-9][A-Z])\d/)?.[1];
   const code = hit ? hit.iata : prefix || (key.length <= 3 ? key : '');

@@ -1,13 +1,16 @@
 // Flyby web app: pick flights and options, preview live, and record the
 // video on this device. Nothing is uploaded anywhere.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { parseFlights, filterFlights, summarize, describeSummary } from '../src/ingest/flights.js';
+import { parseFlights, mergeFlights, makeFlight, toRecord, filterFlights, summarize, describeSummary } from '../src/ingest/flights.js';
 import { buildTimeline } from '../src/scenes/timeline.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../src/scenes/options.js';
 import { LOOKS, PALETTES, PALETTE_LABELS, COLOR_PARTS, currentColors, resolveLook, contrast } from '../src/scenes/looks.js';
 import { frameSize } from '../src/scenes/formats.js';
 import { setup, renderAt, composite, getDuration, destroy } from '../src/scenes/main.js';
 import { logoSvg } from '../src/scenes/brand.js';
+import { setupFlights } from './flights-ui.js';
+// The phone app swaps this file for app/platform.js (see scripts/build-web.mjs).
+import * as platform from './platform.js';
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30;
@@ -15,8 +18,10 @@ const FPS = 30;
 const state = {
   airports: null,
   landDots: null,
-  all: [], // every parsed flight
-  sourceName: '',
+  all: [], // the flights in use: your own, or the samples until you add some
+  mine: [], // your own flights, saved on this device only
+  showing: null, // a flight to jump to after the next rebuild
+  fileSize: 'balanced',
   world: null,
   look: 'earth',
   color: '', // a preset name; empty means the look's own colors
@@ -47,35 +52,65 @@ async function loadBaseData() {
   state.world = world;
 }
 
-function useCsv(text, name) {
-  const note = $('dataNote');
+function say(text, bad = false) {
+  $('dataNote').className = bad ? 'note err' : 'note';
+  $('dataNote').textContent = text;
+}
+
+// Adds a file's flights to yours, skipping any already there.
+function importCsv(text, name) {
   try {
     const { flights, skipped } = parseFlights(text, state.airports);
     if (!flights.length) throw new Error('No flights found in that file.');
-    state.all = flights;
-    state.sourceName = name;
-    note.className = 'note';
-    note.textContent = `${flights.length} ${flights.length === 1 ? 'flight' : 'flights'} loaded from ${name}` + (skipped.length ? `, ${skipped.length} rows skipped (${[...new Set(skipped.map((s) => s.reason.replace(/ ".*"| [A-Z0-9]{3,4}$/, '')))].join(', ')})` : '');
-    fillFilters();
-    rebuild();
+    const { flights: all, added } = mergeFlights(state.mine, flights);
+    const n = (k) => `${k} ${k === 1 ? 'flight' : 'flights'}`;
+    const known = flights.length - added;
+    const why = [...new Set(skipped.map((s) => s.reason.replace(/ ".*"| [A-Z0-9]{3,4}$/, '')))].join(', ');
+    setMine(all, { year: flights.at(-1).date.slice(0, 4) });
+    say(`Added ${n(added)} from ${name}` + (known ? `, ${known} already here` : '') + (skipped.length ? `, ${skipped.length} ${skipped.length === 1 ? 'row' : 'rows'} skipped (${why})` : '') + '.');
   } catch (e) {
-    note.className = 'note err';
-    note.textContent = e.message;
+    say(e.message, true);
   }
 }
 
-function fillFilters() {
+// Saves and shows your flights. With none left, the samples come back.
+// show: the flight just added, which the preview jumps to.
+function setMine(flights, { show, year, save = true } = {}) {
+  state.mine = flights;
+  if (save) {
+    platform.saveFlights(flights.map(toRecord)).catch(() => {
+      say('Could not save your flights on this device. They will be gone when you close this page.', true);
+    });
+  }
+  const usingSample = !flights.length;
+  state.all = usingSample ? state.sample : flights;
+  fillFilters(year);
+  if (show && !selectedFlights().includes(show)) {
+    // The filters hide the new flight: open them up to its year.
+    fillFilters(show.date.slice(0, 4), true);
+  }
+  state.showing = show || null;
+  flightsUi.render(flights);
+  say(usingSample ? 'Showing sample flights. Add your first one above.' : '');
+  rebuild(show ? 500 : 120); // a short wait keeps fast typing smooth
+}
+
+// Lists the years and trips in use, keeping the current choices that still fit.
+function fillFilters(year, reset = false) {
   const years = [...new Set(state.all.map((f) => f.date.slice(0, 4)))].sort();
+  const trips = [...new Set(state.all.map((f) => f.trip).filter(Boolean))];
+  const was = { year: $('year').value, trip: $('trip').value, first: !$('year').options.length };
   // Options are built as elements, never from HTML: trip names come from
   // the user's file and may contain characters like < or &.
   $('year').replaceChildren(new Option('All years', ''), ...years.map((y) => new Option(y, y)));
-  // Default to the most recent year with flights.
-  $('year').value = years.at(-1) || '';
-  const trips = [...new Set(state.all.map((f) => f.trip).filter(Boolean))];
   $('trip').replaceChildren(new Option('All trips', ''), ...trips.map((t) => new Option(t, t)));
   $('trip').disabled = !trips.length;
-  $('fromDate').value = '';
-  $('toDate').value = '';
+  // "All years" is a choice too. A year that is gone falls back to the newest.
+  const keep = year ?? (was.first ? null : was.year);
+  $('year').value = keep === '' || years.includes(keep) ? keep : years.at(-1) || '';
+  if (year || reset || !trips.includes(was.trip)) $('trip').value = '';
+  else $('trip').value = was.trip;
+  if (year || reset) $('fromDate').value = $('toDate').value = '';
 }
 
 function selectedFlights() {
@@ -129,7 +164,7 @@ function rebuild(delay = 120) {
   // Rebuilds run one at a time; one that fails never blocks the next.
   rebuildTimer = setTimeout(() => {
     rebuildTimer = null;
-    building = building.then(doRebuild).catch(showBuildError);
+    building = building.then(() => doRebuild()).catch(showBuildError);
   }, delay);
 }
 
@@ -154,9 +189,15 @@ function clearScene(message) {
   $('lenNote').hidden = true;
 }
 
-async function doRebuild() {
+// Phones preview at 720p to play smoothly; the video itself is made at the
+// chosen resolution.
+const small = matchMedia('(pointer: coarse)').matches;
+const finalQuality = () => +$('quality').value;
+const previewQuality = () => (small ? Math.min(720, finalQuality()) : finalQuality());
+
+async function doRebuild(quality = previewQuality()) {
   if (!state.all.length || state.exporting) return;
-  const [w, h] = frameSize(state.format, +$('quality').value);
+  const [w, h] = frameSize(state.format, quality);
   const config = buildConfig(w, h);
   if (!config) return clearScene('No flights match those filters');
   $('empty').hidden = true;
@@ -174,7 +215,13 @@ async function doRebuild() {
   }
   state.ready = true;
   showIg();
+  // Show a flight that was just added, in the middle of its route.
+  const at = state.showing ? config.flights.indexOf(state.showing) : -1;
+  state.showing = null;
+  const seg = at >= 0 && config.timeline.segments[at];
+  if (seg) state.t = seg.flyStart + (seg.flyEnd - seg.flyStart) * 0.5;
   state.t = Math.min(state.t, getDuration());
+  showSize();
   fitStage();
   draw();
   $('busy').hidden = true;
@@ -229,6 +276,15 @@ function setPlaying(on) {
   $('playBtn').textContent = on ? '❚❚' : '▶';
 }
 
+// Bits per second for each pixel in the frame. Instagram squeezes uploads to
+// roughly the "small" level itself, so "balanced" loses nothing visible there.
+const FILE_SIZES = { small: 1.2, balanced: 2.6, best: 6 };
+const bitrate = (w, h) => Math.round(w * h * FILE_SIZES[state.fileSize]);
+function showSize() {
+  const mb = (bitrate(...frameSize(state.format, finalQuality())) * getDuration()) / 8e6;
+  $('sizeNote').textContent = `About ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB for this video.`;
+}
+
 // ---- export ----------------------------------------------------------------------
 async function pickCodec(width, height) {
   if (typeof VideoEncoder === 'undefined') return null;
@@ -237,7 +293,7 @@ async function pickCodec(width, height) {
     ['vp9', 'vp09.00.40.08'], ['av1', 'av01.0.08M.08'],
   ];
   for (const [muxCodec, codec] of candidates) {
-    const config = { codec, width, height, bitrate: width * height * 6, framerate: FPS };
+    const config = { codec, width, height, bitrate: bitrate(width, height), bitrateMode: 'variable', latencyMode: 'quality', framerate: FPS };
     try {
       const { supported } = await VideoEncoder.isConfigSupported(config);
       if (supported) return { muxCodec, config };
@@ -248,6 +304,7 @@ async function pickCodec(width, height) {
   return null;
 }
 
+let stopExport = false;
 async function exportVideo() {
   if (state.exporting || !state.ready) return;
   // Apply any option change still waiting on its short delay first, so the
@@ -255,10 +312,18 @@ async function exportVideo() {
   if (rebuildTimer) {
     clearTimeout(rebuildTimer);
     rebuildTimer = null;
-    building = building.then(doRebuild).catch(showBuildError);
+    building = building.then(() => doRebuild()).catch(showBuildError);
   }
   await building;
   if (!state.ready) return;
+  setPlaying(false);
+  if (previewQuality() !== finalQuality()) {
+    setLocked(true);
+    building = building.then(() => doRebuild(finalQuality())).catch(showBuildError);
+    await building;
+    setLocked(false);
+    if (!state.ready) return;
+  }
   const [width, height] = state.size;
   const codec = await pickCodec(width, height);
   if (!codec) {
@@ -278,6 +343,7 @@ async function exportVideo() {
   const lock = await navigator.wakeLock?.request('screen').catch(() => null); // keep the phone awake
 
   let failed = null;
+  stopExport = false;
   let blob = null;
   const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (failed = e) });
   const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: codec.muxCodec, width, height, frameRate: FPS }, fastStart: 'in-memory' });
@@ -289,7 +355,7 @@ async function exportVideo() {
     const ctx = out.getContext('2d');
     const frames = Math.ceil(getDuration() * FPS);
     const started = performance.now();
-    for (let i = 0; i < frames && !failed; i++) {
+    for (let i = 0; i < frames && !failed && !stopExport; i++) {
       state.t = i / FPS;
       draw();
       composite(ctx);
@@ -309,8 +375,8 @@ async function exportVideo() {
         await new Promise((r) => setTimeout(r, 0));
       }
     }
-    if (!failed) await encoder.flush();
-    if (!failed) {
+    if (!failed && !stopExport) await encoder.flush();
+    if (!failed && !stopExport) {
       muxer.finalize();
       blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
     }
@@ -327,24 +393,47 @@ async function exportVideo() {
     if (rebuildPending) {
       rebuildPending = false;
       rebuild(0);
+    } else if (previewQuality() !== finalQuality()) {
+      building = building.then(() => doRebuild()).catch(showBuildError);
     }
   }
   if (failed) {
     alert(`Recording failed: ${failed.message || failed}`);
     return;
   }
+  if (!blob) return; // canceled
   // Free the previous video before offering the new one.
   if ($('downloadLink').href.startsWith('blob:')) URL.revokeObjectURL($('downloadLink').href);
   $('downloadLink').href = URL.createObjectURL(blob);
   $('downloadLink').download = name;
-  $('downloadLink').textContent = `Save video (${(blob.size / 1e6).toFixed(1)} MB)`;
+  $('downloadLink').textContent = `Save (${(blob.size / 1e6).toFixed(1)} MB)`;
+  $('downloadLink').onclick = platform.saveVideo ? (e) => {
+    e.preventDefault();
+    withButton($('downloadLink'), () => platform.saveVideo(blob, name), 'Saved to Photos');
+  } : null;
   $('result').hidden = false;
   $('exportBtn').hidden = true;
   // On phones, sharing is the easiest way to save to Photos or post it.
   const file = new File([blob], name, { type: 'video/mp4' });
-  $('shareBtn').hidden = !navigator.canShare?.({ files: [file] });
+  $('shareBtn').hidden = !platform.shareVideo && !navigator.canShare?.({ files: [file] });
   $('downloadLink').classList.toggle('primary', $('shareBtn').hidden);
-  $('shareBtn').onclick = () => navigator.share({ files: [file], title: 'My Flyby' }).catch(() => {});
+  $('shareBtn').onclick = () => (platform.shareVideo
+    ? withButton($('shareBtn'), () => platform.shareVideo(blob, name))
+    : navigator.share({ files: [file], title: 'My Flyby' }).catch(() => {}));
+}
+
+// Runs a slow action from a button: no double taps, and says how it went.
+async function withButton(button, action, done) {
+  if (button.classList.contains('working')) return;
+  button.classList.add('working');
+  try {
+    await action();
+    if (done) button.textContent = done;
+  } catch (e) {
+    alert(e.message || String(e));
+  } finally {
+    button.classList.remove('working');
+  }
 }
 
 // While recording, the options and player are locked.
@@ -463,10 +552,15 @@ function buildChecks() {
   });
 }
 
-async function useSample() {
-  const text = await fetch('data/sample-flights.csv').then((r) => r.text());
-  useCsv(text, 'sample flights');
+// Your saved flights, or the samples when there are none yet.
+async function loadFlights() {
+  const csv = await fetch('data/sample-flights.csv').then((r) => r.text());
+  state.sample = parseFlights(csv, state.airports).flights;
+  const saved = (await platform.loadFlights().catch(() => null)) || [];
+  setMine(saved.map((r) => makeFlight(r, state.airports).flight).filter(Boolean), { save: false });
 }
+
+let flightsUi;
 
 async function main() {
   $('logo').innerHTML = logoSvg('full', { text: 'currentColor' });
@@ -491,14 +585,22 @@ async function main() {
     const file = e.target.files[0];
     // Clear the choice so picking the same file again (after editing it) works.
     e.target.value = '';
-    if (file) useCsv(await file.text(), file.name);
+    if (file) importCsv(await file.text(), file.name);
   });
   // Choosing a trip shows all of it, whatever year it was in.
   $('trip').addEventListener('change', () => {
     if ($('trip').value) $('year').value = '';
   });
-  $('sampleBtn').addEventListener('click', useSample);
-  $('sampleBtn2').addEventListener('click', useSample);
+  $('stopBtn').addEventListener('click', () => (stopExport = true));
+  $('fileSize').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $('fileSize').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    state.fileSize = b.dataset.v;
+    hideResult();
+    if (state.ready) showSize();
+  });
+  flightsUi = setupFlights({ airports: () => state.airports, flights: () => state.mine, change: setMine });
   for (const id of ['playBtn', 'tapBtn']) $(id).addEventListener('click', () => setPlaying(!state.playing));
   $('againBtn').addEventListener('click', hideResult);
   $('igBtn').addEventListener('click', () => {
@@ -517,11 +619,11 @@ async function main() {
   $('busy').querySelector('span').textContent = 'Loading airports…';
   try {
     await loadBaseData();
-    // Start with something to look at; adding your own file replaces it.
-    await useSample();
+    // Start with something to look at; adding a flight of your own replaces it.
+    await loadFlights();
     await new Promise((r) => setTimeout(r, 200));
     await building;
-    state.t = 5;
+    state.t = Math.min(5, getDuration());
     draw();
   } catch (e) {
     showBuildError(e);
