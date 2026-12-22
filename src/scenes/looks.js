@@ -1,6 +1,7 @@
 // Looks: what kind of globe is drawn (LOOKS), and separately which colors
 // the drawn ones use (PALETTES, --color). Add a view to LOOKS to make it
 // available with --look <name>.
+// On top of either, single colors can be changed one by one (COLOR_PARTS).
 // Every palette has a dark theme (the base colors) and a light theme ('light'
 // overrides). Light themes draw routes with normal blending and no bloom,
 // since glow adds light and would vanish against a bright background.
@@ -162,6 +163,87 @@ const BASE = {
       accent: '#111111',
     },
   },
+  // Red alert: deep red routes heating up to peach.
+  crimson: {
+    globe: 'dots',
+    background: '#0a0305',
+    ocean: '#0e0507',
+    rim: '#8a1c2c',
+    land: '#a33545',
+    atmosphere: '#e0364f',
+    arcStart: '#ff3b57',
+    arcEnd: '#ffc2a8',
+    head: '#fff0ec',
+    ring: '#ff3b57',
+    accent: '#ff5a70',
+    bloom: { strength: 1.0, radius: 0.5, threshold: 0.3 },
+    light: {
+      background: '#f8e7e7',
+      ocean: '#fffafa',
+      rim: '#eba0aa',
+      land: '#b3283f',
+      atmosphere: '#f0aeb5',
+      arcStart: '#ee3f5a',
+      arcEnd: '#8f0f28',
+      head: '#a5142f',
+      ring: '#d82a47',
+      accent: '#c41f3c',
+    },
+  },
+  // Purple haze: violet routes cooling to pale blue.
+  violet: {
+    globe: 'dots',
+    background: '#06030f',
+    ocean: '#0a0616',
+    rim: '#4b2aa8',
+    land: '#6a4cc4',
+    atmosphere: '#7c4dff',
+    arcStart: '#a06bff',
+    arcEnd: '#bfe3ff',
+    head: '#f3edff',
+    ring: '#b48cff',
+    accent: '#b794ff',
+    bloom: { strength: 1.0, radius: 0.5, threshold: 0.3 },
+    light: {
+      background: '#ece7f8',
+      ocean: '#fdfcff',
+      rim: '#b7a3ee',
+      land: '#5b3bb5',
+      atmosphere: '#c2b2f0',
+      arcStart: '#8a5cf0',
+      arcEnd: '#3b1a91',
+      head: '#4a249f',
+      ring: '#7443dc',
+      accent: '#6334cc',
+    },
+  },
+  // Radar green: bright lime routes.
+  lime: {
+    globe: 'dots',
+    background: '#040802',
+    ocean: '#070d04',
+    rim: '#3f7a12',
+    land: '#5f9a2a',
+    atmosphere: '#7fd61f',
+    arcStart: '#b6ff3d',
+    arcEnd: '#f6ffd9',
+    head: '#f6ffe0',
+    ring: '#b6ff3d',
+    accent: '#b6ff3d',
+    bloom: { strength: 0.9, radius: 0.5, threshold: 0.3 },
+    light: {
+      background: '#edf5e0',
+      ocean: '#fdfffa',
+      rim: '#a9d17a',
+      land: '#4a7d16',
+      atmosphere: '#bcdc92',
+      arcStart: '#74b51c',
+      arcEnd: '#2c5a05',
+      head: '#35690a',
+      ring: '#5f9a14',
+      accent: '#467a0c',
+    },
+  },
   // Technical drawing: white lines on blue paper.
   blueprint: {
     globe: 'dots',
@@ -176,6 +258,11 @@ const BASE = {
     head: '#ffffff',
     ring: '#ffe28a',
     accent: '#ffd65c',
+    // Routes over satellite pictures, where there is no blue paper.
+    routes: {
+      arcStart: '#4d9bff', arcEnd: '#dcebff', head: '#eaf3ff', ring: '#6fb0ff', accent: '#8fc0ff',
+      light: { arcStart: '#2f6fd6', arcEnd: '#0b3a8c', head: '#12409a', ring: '#1f5fc8', accent: '#1550a8' },
+    },
     bloom: { strength: 0.6, radius: 0.4, threshold: 0.55 },
     light: {
       grid: '#b4c3d6',
@@ -193,7 +280,9 @@ const BASE = {
   },
 };
 
-// Colors for the drawn views. Satellite and terrain views use real colors.
+// Color presets. Drawn views take every color from the preset. Satellite and
+// terrain pictures keep their real colors: only routes, plane, text and the
+// glow around the Earth change.
 export const PALETTES = {
   cyan: BASE.neon,
   gold: BASE.aurum,
@@ -201,8 +290,11 @@ export const PALETTES = {
   sunset: BASE.sunset,
   mono: BASE.mono,
   blue: BASE.blueprint,
+  violet: BASE.violet,
+  crimson: BASE.crimson,
+  lime: BASE.lime,
 };
-export const PALETTE_LABELS = { cyan: 'Cyan', gold: 'Gold', aurora: 'Aurora', sunset: 'Sunset', mono: 'Mono', blue: 'Blue' };
+export const PALETTE_LABELS = { cyan: 'Cyan', gold: 'Gold', aurora: 'Aurora', sunset: 'Sunset', mono: 'Mono', blue: 'Blue', violet: 'Violet', crimson: 'Crimson', lime: 'Lime' };
 
 // Routes on bright imagery are painted solid instead of glowing.
 const SOLID_DAY = {
@@ -221,7 +313,7 @@ const sat = (extra, light = {}) => {
 };
 
 // Every view. group: how the web app sorts them. colors: true when the view
-// is drawn from a palette, so --color applies; palette: the default one.
+// has no colors of its own and starts from a palette; palette: which one.
 export const LOOKS = {
   // Satellite
   earth: { group: 'Satellite', label: 'Day & night', about: 'Sunlit side, city lights, clouds', ...sat({}) },
@@ -269,22 +361,110 @@ const THEME_BASE = {
   light: { theme: 'light', text: '#0d1b2e', shade: '255,255,255', stars: false, bloom: null, wash: true },
 };
 
+// Colors that can be changed one by one, and what each one sets.
+export const COLOR_PARTS = {
+  route: { label: 'Route', keys: ['arcStart', 'ring'] },
+  routeEnd: { label: 'Route end', keys: ['arcEnd'] },
+  plane: { label: 'Plane', keys: ['head'] },
+  text: { label: 'Highlights', keys: ['accent'] },
+  land: { label: 'Land', keys: ['land'], drawn: true },
+  sea: { label: 'Sea', keys: ['ocean'], drawn: true },
+  glow: { label: 'Glow', keys: ['atmosphere', 'rim', 'grid'] },
+  background: { label: 'Background', keys: ['background'] },
+};
+
+const viewOf = (name) => LOOKS[LOOK_ALIASES[name]?.[0] || name] || LOOKS.neon;
+// Satellite and terrain pictures have no drawn land or sea to recolor.
+const isPicture = (view) => view.globe === 'realistic';
+export const partsFor = (name) => Object.keys(COLOR_PARTS).filter((k) => !(COLOR_PARTS[k].drawn && isPicture(viewOf(name))));
+
+// '#f05', 'ff0055' and '#FF0055' all become '#ff0055'; anything else is null.
+export function parseHex(value) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(value ?? '').trim());
+  if (!m) return null;
+  const h = m[1].toLowerCase();
+  return `#${h.length === 3 ? [...h].map((c) => c + c).join('') : h}`;
+}
+
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const luminance = (hex) => {
+  const [r, g, b] = channels(hex).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+// How well two colors stand apart, from 1 (same) to 21 (black on white).
+export function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Mix a color toward black (k below 0) or white (k above 0).
+const shift = (hex, k) =>
+  `#${channels(hex).map((c) => Math.round((k < 0 ? c * (1 + k) : c + (1 - c) * k) * 255).toString(16).padStart(2, '0')).join('')}`;
+
+// Six shades of one color, for the country map: some mixed toward black,
+// some toward white, so neighbors still stand apart.
+function shades(hex) {
+  const bright = luminance(hex) > 0.35;
+  return (bright ? [0.3, 0.15, 0, -0.08, -0.16, -0.24] : [-0.35, -0.18, 0, 0.14, 0.28, 0.42]).map((k) => shift(hex, k));
+}
+
+const ROUTE_KEYS = ['arcStart', 'arcEnd', 'head', 'ring'];
+const take = (from, keys) => Object.fromEntries(keys.filter((k) => from[k]).map((k) => [k, from[k]]));
+
+// The colors a preset gives to a view that has colors of its own.
+function presetFor(view, preset, theme) {
+  const { light, routes, ...dark } = preset;
+  const themed = theme === 'light' ? { ...dark, ...light } : dark;
+  if (!isPicture(view)) {
+    const c = take(themed, [...ROUTE_KEYS, 'accent', 'atmosphere', 'rim', 'land', 'ocean', 'background']);
+    // On bright globes the land is solid here, not dots or lines: a pale
+    // tint keeps routes and city names readable on it.
+    if (theme === 'light') c.land = shift(c.land, 0.62);
+    return view.fills ? { ...c, fills: shades(c.land) } : c;
+  }
+  // Pictures look the same in both themes, so routes do too: deep colors on
+  // the pale terrain map, bright ones on the darker satellite pictures.
+  const deep = { ...light, ...routes?.light };
+  const bright = { ...dark, ...routes };
+  const c = take(view.image ? deep : bright, ROUTE_KEYS);
+  // Painted routes end in a strong color, since white is lost over clouds.
+  if (view.solid && !view.image) Object.assign(c, { arcEnd: c.arcStart, head: c.arcStart });
+  return { ...c, atmosphere: themed.atmosphere, accent: (theme === 'light' ? deep : bright).accent };
+}
+
 // Everything the scene needs to draw a look in a theme. palette: a name from
-// PALETTES, or nothing for the look's own colors.
-export function resolveLook(name, theme = 'dark', palette) {
+// PALETTES, or nothing for the look's own colors. custom: single colors on
+// top, like { route: '#ff0055' }, with names from COLOR_PARTS.
+export function resolveLook(name, theme = 'dark', palette, custom = {}) {
   const alias = LOOK_ALIASES[name];
-  const view = LOOKS[alias ? alias[0] : name] || LOOKS.neon;
-  const t = THEME_BASE[theme] ? theme : 'dark';
+  const view = viewOf(name);
+  const own = Object.entries(custom || {}).map(([k, v]) => [k, parseHex(v)]).filter(([k, v]) => v && partsFor(name).includes(k));
+  const colors = Object.fromEntries(own);
+  let t = THEME_BASE[theme] ? theme : 'dark';
+  // A chosen background decides the theme, so text always stays readable.
+  if (colors.background) t = luminance(colors.background) > 0.2 ? 'light' : 'dark';
+  const preset = PALETTES[palette || alias?.[1]];
   let base = view;
   if (view.colors) {
-    const { globe, ...colors } = PALETTES[palette || alias?.[1]] || PALETTES[view.palette];
-    base = { ...colors, ...view };
+    const { globe, routes, ...rest } = preset || PALETTES[view.palette];
+    base = { ...rest, ...view };
   }
   const { light, ...dark } = base;
   const look = { ...dark, ...THEME_BASE[t], ...(t === 'light' ? light : {}) };
+  if (preset && !view.colors) Object.assign(look, presetFor(view, preset, t));
   if (view.gridOn) look.grid ||= look.rim;
-  else delete look.grid;
+  for (const [part, hex] of own) for (const key of COLOR_PARTS[part].keys) look[key] = hex;
+  if (colors.land && look.fills) look.fills = shades(colors.land);
+  if (!view.gridOn) delete look.grid;
+  // City names sit on the globe, and satellite pictures are dark in any theme.
+  look.lightLabels = isPicture(view) && !view.image && t === 'light';
   return look;
+}
+
+// The color each part has now, for showing in color pickers.
+export function currentColors(name, theme, palette, custom) {
+  const look = resolveLook(name, theme, palette, custom);
+  return Object.fromEntries(partsFor(name).map((k) => [k, look[COLOR_PARTS[k].keys[0]]]));
 }
 
 // Which data files a look needs.

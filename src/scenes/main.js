@@ -12,6 +12,8 @@ import { loadLogoImage } from './brand.js';
 import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
 import { buildOutlineGlobe, buildHologramGlobe, buildHexGlobe, buildMapGlobe, buildReliefGlobe } from './views.js';
 import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, lerpLon, clamp01 } from './geo.js';
+import { flown } from './timeline.js';
+import { createFollowCamera } from './follow.js';
 import { createHud, FONTS } from './hud.js';
 import { buildMarker, orientMarker } from './markers.js';
 
@@ -143,7 +145,7 @@ export async function setup(config, container = document.getElementById('stage')
 
 async function build(config, container) {
   const { width, height, flights, timeline, look: lookName, assetBase } = config;
-  const look = resolveLook(lookName, config.theme, config.color);
+  const look = resolveLook(lookName, config.theme, config.color, config.colors);
   const aspect = width / height;
   const pixelScale = height / 1080;
 
@@ -237,6 +239,8 @@ async function build(config, container) {
   const opening = { lat: (shots[0]?.lat ?? 20) * 0.5 + 8, lon: (shots[0]?.lon ?? 0) - 55, dist: far + 1.6 };
   const closing = { lat: centroid.lat * 0.6, lon: centroid.lon, dist: far };
 
+  const follow = timeline.camera === 'follow' && flights.length ? createFollowCamera({ flights, timeline, opening, closing, aspect }) : null;
+
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(1);
   composer.setSize(width, height);
@@ -251,7 +255,7 @@ async function build(config, container) {
   const logo = await loadLogoImage(look.theme);
   const hud = createHud(hudCanvas, config, look, logo);
 
-  state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
+  state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, follow, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
   // Draw one frame so shaders compile before timing starts.
   renderAt(0);
 }
@@ -302,17 +306,27 @@ function cameraAt(t) {
 
 export function renderAt(t) {
   const s = state;
-  const cam = cameraAt(t);
+  const cam = s.follow ? s.follow(t) : cameraAt(t);
   // Sit a little south of the target and look slightly above the surface,
   // so the curve of the Earth reads as a horizon.
   // Close shots aim right at the route; wide shots aim nearer the center.
   const closeness = clamp01((cam.dist - 1.7) / 2.2);
   const tilt = (s.aspect < 1 ? 14 : 18) * (0.45 + 0.55 * closeness);
-  const camLat = Math.max(-80, Math.min(80, cam.lat - tilt));
-  s.camera.position.copy(latLonToVec3(camLat, cam.lon, cam.dist));
-  const look = latLonToVec3(cam.lat, cam.lon, lerp(0.95, 0.35, closeness));
-  s.camera.up.set(0, 1, 0);
+  const lookR = lerp(0.95, 0.35, closeness);
+  let look;
+  if (s.follow) {
+    const a = THREE.MathUtils.degToRad(tilt);
+    s.camera.position.copy(cam.p).multiplyScalar(Math.cos(a)).addScaledVector(cam.up, -Math.sin(a)).multiplyScalar(cam.dist);
+    look = cam.p.clone().multiplyScalar(lookR);
+    s.camera.up.copy(cam.up);
+  } else {
+    const camLat = Math.max(-80, Math.min(80, cam.lat - tilt));
+    s.camera.position.copy(latLonToVec3(camLat, cam.lon, cam.dist));
+    look = latLonToVec3(cam.lat, cam.lon, lookR);
+    s.camera.up.set(0, 1, 0);
+  }
   s.camera.lookAt(look);
+  s.camera.updateMatrixWorld(); // the labels are placed before the 3D view is drawn
   s.globe.update(t, s.camera);
 
   const segs = s.timeline.segments;
@@ -321,10 +335,8 @@ export function renderAt(t) {
 
   s.arcs.forEach((arc, i) => {
     const seg = segs[i];
-    const dur = seg.end - seg.start;
-    const flyStart = seg.start + Math.min(dur * 0.22, 0.8);
-    const flyEnd = seg.end - Math.min(dur * 0.12, 0.35);
-    const fly = ease.inOutSine(span(t, flyStart, flyEnd));
+    const { flyStart, flyEnd } = seg;
+    const fly = flown(seg, t);
     const u = arc.mesh.material.uniforms;
     u.uHead.value = t < flyStart ? 0 : fly;
     // Bright while flying, settling to a calm glow afterwards.

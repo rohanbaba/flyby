@@ -7,7 +7,38 @@ export const DEFAULTS = {
   perFlight: 2.8, // ideal seconds per flight
   minPerFlight: 1.1, // never faster than this
   maxDuration: 90, // try to keep the whole video under this
+  speed: 1, // 2 = flights go twice as fast, 0.5 = half as fast
+  camera: 'route', // 'route' frames each route, 'follow' travels with the plane
 };
+
+export const CAMERAS = ['route', 'follow'];
+export const SPEED_RANGE = [0.25, 4];
+
+// How far along its route a flight is at time t, from 0 to 1.
+export function flown(seg, t) {
+  const x = Math.min(1, Math.max(0, (t - seg.flyStart) / (seg.flyEnd - seg.flyStart)));
+  const eased = (1 - Math.cos(Math.PI * x)) / 2;
+  // With the follow camera the plane leaves briskly, so it never seems to wait.
+  return seg.follow ? (eased + x) / 2 : eased;
+}
+
+// Angle between two airports as seen from the center of the Earth.
+function angleBetween(a, b) {
+  const R = Math.PI / 180;
+  const c = Math.sin(a.lat * R) * Math.sin(b.lat * R) + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.cos((a.lon - b.lon) * R);
+  return Math.acos(Math.min(1, Math.max(-1, c)));
+}
+
+// When the plane moves within its slot.
+function flightTimes(flights, i, start, end, follow) {
+  const dur = end - start;
+  if (!follow) return { flyStart: start + Math.min(dur * 0.22, 0.8), flyEnd: end - Math.min(dur * 0.12, 0.35) };
+  // Take off at once when the last flight landed here (or close by).
+  // Otherwise the camera needs a moment to get to the new airport.
+  const gap = i ? angleBetween(flights[i - 1].toAirport, flights[i].fromAirport) : 0;
+  const hop = gap ? Math.min(dur * 0.4, 0.3 + 0.5 * gap) : 0;
+  return { follow: true, hop, flyStart: start + (gap > 0.03 ? hop * 0.5 : 0), flyEnd: end };
+}
 
 export function buildTimeline(flights, options = {}) {
   const o = { ...DEFAULTS, ...options };
@@ -19,13 +50,15 @@ export function buildTimeline(flights, options = {}) {
   const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
   const ideal = n * o.perFlight;
   const total = Math.max(n * o.minPerFlight, Math.min(ideal, budget));
+  // Speed is applied last, so it always changes the video, even when the
+  // flights were squeezed to fit the maximum. The titles keep their timing.
 
   const segments = [];
   let t = o.intro;
   flights.forEach((f, i) => {
-    const d = Math.max(o.minPerFlight, (weights[i] / weightSum) * total);
-    segments.push({ index: i, start: t, end: t + d });
+    const d = Math.max(o.minPerFlight, (weights[i] / weightSum) * total) / o.speed;
+    segments.push({ index: i, start: t, end: t + d, ...flightTimes(flights, i, t, t + d, o.camera === 'follow') });
     t += d;
   });
-  return { intro: o.intro, outro: o.outro, flightsEnd: t, duration: t + o.outro, segments };
+  return { camera: o.camera, intro: o.intro, outro: o.outro, flightsEnd: t, duration: t + o.outro, segments };
 }

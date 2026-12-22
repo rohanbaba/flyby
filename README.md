@@ -31,12 +31,21 @@ Load your CSV, pick your flights and a style, preview it live, then tap
 | `blueprint` | Digital | Blueprint: technical drawing with a grid |
 | `map` | Digital | Country map: every country in its own color |
 
-The digital looks (except `map`) take a color: `--color cyan|gold|aurora|sunset|mono|blue`.
+Every look comes with its own colors. To change them, pick a preset with
+`--color`: `cyan`, `gold`, `aurora`, `sunset`, `mono`, `blue`, `violet`,
+`crimson` or `lime`. Change single colors with `--custom`, alone or on top of a
+preset, for example `--custom route=ff0055,plane=ffffff`. The parts are `route`,
+`routeEnd`, `plane`, `text`, `land`, `sea`, `glow` and `background`. Satellite
+and terrain pictures keep their real land and sea.
 
 Every look comes in two themes: `--theme dark` (default) or `--theme light`.
 
 Pick what flies along each route with `--marker`: `plane` (default), `dot`,
 `rocket`, `paper` (paper plane), `bird` or `hero` (a caped flying hero).
+
+Set the motion with `--speed` (`0.5` is half as fast, `2` twice as fast) and
+`--camera`: `route` (default) frames each route, then the plane flies it;
+`follow` travels with the plane, with no pause between flights.
 
 Choose what appears on screen with `--show` and `--hide` (brand, title,
 counter, codes, date, distance, airline, flightNumber, progress, labels,

@@ -16,8 +16,8 @@ import { parseArgs } from 'node:util';
 import * as esbuild from 'esbuild';
 import { chromium } from 'playwright';
 import { parseFlights, filterFlights, summarize, describeSummary } from '../ingest/flights.js';
-import { buildTimeline } from '../scenes/timeline.js';
-import { LOOKS, LOOK_ALIASES, PALETTES, THEMES, needsDots, needsWorld } from '../scenes/looks.js';
+import { buildTimeline, CAMERAS, SPEED_RANGE } from '../scenes/timeline.js';
+import { LOOKS, LOOK_ALIASES, PALETTES, THEMES, COLOR_PARTS, partsFor, parseHex, resolveLook, needsDots, needsWorld } from '../scenes/looks.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../scenes/options.js';
 import { frameSize } from '../scenes/formats.js';
 
@@ -46,8 +46,11 @@ Options:
   --title <text>      title shown at the start and end
   --look <name>       the kind of globe (default neon):
 ${Object.entries(LOOKS).map(([k, v]) => `                        ${k.padEnd(10)} ${v.about}`).join('\n')}
-  --color <name>      ${Object.keys(PALETTES).join(' | ')}
-                      (for neon, outline, hologram, hex and blueprint)
+  --color <name>      color preset (default: the look's own colors):
+                      ${Object.keys(PALETTES).join(' | ')}
+  --custom <list>     change single colors, for example route=ff0055,plane=ffffff
+                      parts: ${Object.keys(COLOR_PARTS).join(', ')}
+                      (land and sea only for looks that are drawn, not photos)
   --theme <name>      dark | light   (default dark)
   --marker <name>     plane | dot | rocket | paper | bird | hero   (default plane)
   --format <name>     wide (16:9) | reel (9:16, Reels/Stories/TikTok/Shorts)
@@ -57,6 +60,10 @@ ${Object.entries(LOOKS).map(([k, v]) => `                        ${k.padEnd(10)}
   --height <px>       short side in pixels (default 1080)
   --fps <n>           frames per second (default 30)
   --max <seconds>     target maximum length (default 90)
+  --speed <n>         flight speed: 0.5 is half as fast, 2 is twice as fast
+                      (default 1; slower videos can go past --max)
+  --camera <name>     route (frames each route) | follow (travels with the
+                      plane, no pause between flights)   (default route)
   --out <file>        output path (default output/flyby-<look>-<format>.mp4)
   --stills <t,t,...>  render PNG frames at these times (seconds) instead of a video
                       (into output/, or the folder given with --out)
@@ -76,9 +83,9 @@ const { values: args } = parseArgs({
   allowNegative: true,
   options: {
     input: { type: 'string' }, year: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
-    trip: { type: 'string' }, title: { type: 'string' }, look: { type: 'string', default: 'neon' }, color: { type: 'string' }, marker: { type: 'string', default: 'plane' },
+    trip: { type: 'string' }, title: { type: 'string' }, look: { type: 'string', default: 'neon' }, color: { type: 'string' }, custom: { type: 'string' }, marker: { type: 'string', default: 'plane' },
     format: { type: 'string', default: 'wide' }, size: { type: 'string' }, height: { type: 'string', default: '1080' },
-    fps: { type: 'string', default: '30' }, max: { type: 'string', default: '90' },
+    fps: { type: 'string', default: '30' }, max: { type: 'string', default: '90' }, speed: { type: 'string', default: '1' }, camera: { type: 'string', default: 'route' },
     out: { type: 'string' }, stills: { type: 'string' }, help: { type: 'boolean' },
     show: { type: 'string' }, hide: { type: 'string' }, names: { type: 'string' }, units: { type: 'string' },
     theme: { type: 'string', default: 'dark' }, airline: { type: 'string' }, brand: { type: 'string' },
@@ -89,7 +96,7 @@ if (args.help || !args.input) {
   process.exit(args.help ? 0 : 1);
 }
 // Names are not case sensitive: --look Neon works.
-for (const k of ['look', 'color', 'marker', 'theme', 'format', 'names', 'airline', 'brand', 'units']) {
+for (const k of ['look', 'color', 'marker', 'camera', 'theme', 'format', 'names', 'airline', 'brand', 'units']) {
   if (typeof args[k] === 'string') args[k] = args[k].trim().toLowerCase();
 }
 // A number option, checked: must be a finite number within [min, max].
@@ -103,11 +110,21 @@ function num(name, min, max = Infinity) {
 const fps = num('fps', 1, 120);
 const maxLen = num('max', 5);
 const shortSide = num('height', 144, 4320);
+const speed = num('speed', ...SPEED_RANGE);
+if (!CAMERAS.includes(args.camera)) throw new Error(`Unknown camera "${args.camera}". Try: ${CAMERAS.join(', ')}`);
 const MARKER_NAMES = ['plane', 'dot', 'rocket', 'paper', 'bird', 'hero'];
 if (!MARKER_NAMES.includes(args.marker)) throw new Error(`Unknown marker "${args.marker}". Try: ${MARKER_NAMES.join(', ')}`);
 if (!LOOKS[args.look] && !LOOK_ALIASES[args.look]) throw new Error(`Unknown look "${args.look}". Try: ${Object.keys(LOOKS).join(', ')}`);
 if (args.color && !PALETTES[args.color]) throw new Error(`Unknown color "${args.color}". Try: ${Object.keys(PALETTES).join(', ')}`);
-if (args.color && !LOOKS[LOOK_ALIASES[args.look]?.[0] || args.look].colors) console.warn(`  note: --color has no effect on "${args.look}", which has its own colors`);
+const colors = {};
+for (const item of (args.custom || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+  const [name, value] = item.split('=').map((x) => x.trim());
+  const part = Object.keys(COLOR_PARTS).find((k) => k.toLowerCase() === name.toLowerCase());
+  if (!part) throw new Error(`Unknown color part "${name}". Try: ${Object.keys(COLOR_PARTS).join(', ')}`);
+  colors[part] = parseHex(value);
+  if (!colors[part]) throw new Error(`--custom ${name} needs a color like ff0055 (got "${value ?? ''}")`);
+  if (!partsFor(args.look).includes(part)) console.warn(`  note: "${args.look}" is a photo, so its ${part} color cannot change`);
+}
 if (!THEMES.includes(args.theme)) throw new Error(`Unknown theme "${args.theme}". Try: ${THEMES.join(', ')}`);
 
 // ---- What to show ----------------------------------------------------------
@@ -157,10 +174,10 @@ const years = [...new Set(flights.map((f) => f.date.slice(0, 4)))];
 const summary = summarize(flights);
 const title = args.title || (args.trip ? args.trip : years.length === 1 ? `${years[0]} in the air` : `${years[0]} to ${years.at(-1)}`);
 const subtitle = describeSummary(summary);
-const timeline = buildTimeline(flights, { maxDuration: maxLen });
+const timeline = buildTimeline(flights, { maxDuration: maxLen, speed, camera: args.camera });
 console.log(`${flights.length} ${flights.length === 1 ? 'flight' : 'flights'}, ${summary.km.toLocaleString()} km, video ${timeline.duration.toFixed(1)}s`);
 if (timeline.duration > maxLen + 0.5) {
-  console.warn(`  note: ${flights.length} flights need at least ${Math.ceil(timeline.duration)}s, longer than --max ${maxLen}`);
+  console.warn(`  note: ${flights.length} flights${speed === 1 ? '' : ` at ${speed}x speed`} need ${Math.ceil(timeline.duration - 0.01)}s, longer than --max ${maxLen}`);
 }
 
 // Stills: times in seconds, each within the video.
@@ -236,9 +253,11 @@ const slim = flights.map((f) => ({
 }));
 await page.evaluate(async (cfg) => {
   await window.flyby.setup(cfg);
-}, { width, height, look: args.look, color: args.color, theme: args.theme, marker: args.marker, show, flights: slim, timeline, summary, title, subtitle, landDots, world, assetBase: '/assets/earth' });
+}, { width, height, look: args.look, color: args.color, colors, theme: args.theme, marker: args.marker, show, flights: slim, timeline, summary, title, subtitle, landDots, world, assetBase: '/assets/earth' });
 
-const fmtName = (args.color ? `${args.color}-` : '') + (args.size || `${args.format.replace(':', 'x')}`) + (args.theme === 'light' ? '-light' : '');
+// A chosen background can switch the theme, so name files after the result.
+const theme = resolveLook(args.look, args.theme, args.color, colors).theme;
+const fmtName = (args.color ? `${args.color}-` : '') + (Object.keys(colors).length ? 'custom-' : '') + (args.size || `${args.format.replace(':', 'x')}`) + (theme === 'light' ? '-light' : '') + (args.camera === 'follow' ? '-follow' : '') + (speed === 1 ? '' : `-${speed}x`);
 await mkdir(path.join(ROOT, 'output'), { recursive: true });
 
 if (stills) {

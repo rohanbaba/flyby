@@ -4,7 +4,7 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { parseFlights, filterFlights, summarize, describeSummary } from '../src/ingest/flights.js';
 import { buildTimeline } from '../src/scenes/timeline.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../src/scenes/options.js';
-import { LOOKS, PALETTES, PALETTE_LABELS } from '../src/scenes/looks.js';
+import { LOOKS, PALETTES, PALETTE_LABELS, COLOR_PARTS, currentColors, resolveLook, contrast } from '../src/scenes/looks.js';
 import { frameSize } from '../src/scenes/formats.js';
 import { setup, renderAt, composite, getDuration, destroy } from '../src/scenes/main.js';
 import { logoSvg } from '../src/scenes/brand.js';
@@ -19,10 +19,13 @@ const state = {
   sourceName: '',
   world: null,
   look: 'earth',
-  color: '', // a palette name; empty means the look's own colors
+  color: '', // a preset name; empty means the look's own colors
+  colors: {}, // single colors changed by hand, like { route: '#ff0055' }
   theme: 'dark',
   marker: 'plane',
   format: 'reel',
+  camera: 'route',
+  speed: '1',
   show: { ...DEFAULT_SHOW },
   t: 0,
   playing: false,
@@ -96,6 +99,7 @@ function buildConfig(width, height) {
     height,
     look: state.look,
     color: state.color || undefined,
+    colors: state.colors,
     theme: state.theme,
     marker: state.marker,
     show: state.show,
@@ -103,7 +107,7 @@ function buildConfig(width, height) {
     summary,
     title: $('title').value.trim() || auto,
     subtitle: describeSummary(summary),
-    timeline: buildTimeline(flights, { maxDuration: +$('maxLen').value }),
+    timeline: buildTimeline(flights, { maxDuration: +$('maxLen').value, speed: +state.speed, camera: state.camera }),
     landDots: state.landDots,
     world: state.world,
     assetBase: 'assets/earth',
@@ -179,7 +183,7 @@ async function doRebuild() {
   const max = +$('maxLen').value;
   const need = getDuration();
   $('lenNote').hidden = need <= max + 0.5;
-  $('lenNote').textContent = `${config.flights.length} flights need about ${Math.ceil(need)} s, a little over the ${max} s maximum.`;
+  $('lenNote').textContent = `${config.flights.length} flights${state.speed === '1' ? '' : ` at ${state.speed}x speed`} need about ${Math.ceil(need - 0.01)} s, over the ${max} s maximum.`;
 }
 
 // Scale the full-size canvases down to fit the preview box.
@@ -262,7 +266,7 @@ async function exportVideo() {
     return;
   }
   // Named from the options this video is made with.
-  const name = `flyby-${state.look}-${state.color ? `${state.color}-` : ''}${state.format}${state.theme === 'light' ? '-light' : ''}.mp4`;
+  const name = `flyby-${state.look}-${state.color ? `${state.color}-` : ''}${Object.keys(state.colors).length ? 'custom-' : ''}${state.format}${state.theme === 'light' ? '-light' : ''}.mp4`;
   state.exporting = true;
   setPlaying(false);
   setLocked(true);
@@ -374,7 +378,12 @@ function segmented(id, key) {
     if (!b) return;
     $(id).querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     state[key] = b.dataset.v;
-    if (key === 'look') showColors();
+    // Every look starts in its own colors; a preset replaces hand-made changes.
+    if (key === 'look') state.color = '';
+    if (key === 'look' || key === 'color') state.colors = {};
+    // The background color decides dark or light, so choosing one clears it.
+    if (key === 'theme') delete state.colors.background;
+    if (['look', 'color', 'theme'].includes(key)) showColors();
     if (key === 'format') $('exportBtn').textContent = CREATE[state.format];
     rebuild();
   });
@@ -385,16 +394,49 @@ function buildLooks() {
   const groups = [...new Set(Object.values(LOOKS).map((l) => l.group))];
   $('look').innerHTML = groups.map((g) => `<h3>${g}</h3><div class="cards">${Object.entries(LOOKS).filter(([, l]) => l.group === g)
     .map(([k, l]) => `<button data-v="${k}" title="${l.about}" class="${k === state.look ? 'on' : ''}"><img src="thumbs/${k}.jpg" alt="" width="200" height="200">${l.label}</button>`).join('')}</div>`).join('');
-  $('color').innerHTML = Object.entries(PALETTES)
-    .map(([k, p]) => `<button data-v="${k}" style="--a:${p.arcStart};--b:${p.land}" aria-label="${PALETTE_LABELS[k]}" title="${PALETTE_LABELS[k]}"></button>`).join('');
+  $('color').innerHTML = [['', 'Default'], ...Object.entries(PALETTE_LABELS)]
+    .map(([k, label]) => `<button data-v="${k}"><i></i>${label}</button>`).join('');
+  $('parts').innerHTML = Object.entries(COLOR_PARTS)
+    .map(([k, p]) => `<label data-part="${k}"><input type="color" data-k="${k}">${p.label}</label>`).join('');
+  $('parts').addEventListener('input', (e) => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    state.colors = { ...state.colors, [k]: e.target.value };
+    if (k === 'background') {
+      // Text flips between white and dark to stay readable.
+      state.theme = resolveLook(state.look, state.theme, state.color, state.colors).theme;
+      $('theme').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.theme));
+    }
+    showColors();
+    rebuild(300); // wait for a pause while dragging in the color picker
+  });
+  $('resetColors').addEventListener('click', () => {
+    state.colors = {};
+    showColors();
+    rebuild();
+  });
 }
 
-// Colors apply to the digital looks only. Each look starts in its own.
+// Shows the presets as they would look on this globe, and the colors in use.
 function showColors() {
-  const look = LOOKS[state.look];
-  state.color = '';
-  $('colorField').hidden = !look.colors;
-  $('color').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === look.palette));
+  const { look, theme, color, colors } = state;
+  $('color').querySelectorAll('button').forEach((b) => {
+    const c = currentColors(look, theme, b.dataset.v);
+    b.style.setProperty('--a', c.route);
+    b.style.setProperty('--b', c.routeEnd);
+    b.style.setProperty('--c', c.land || c.glow);
+    b.classList.toggle('on', b.dataset.v === color);
+    b.setAttribute('aria-pressed', b.dataset.v === color);
+  });
+  const now = currentColors(look, theme, color, colors);
+  $('parts').querySelectorAll('label').forEach((l) => {
+    const k = l.dataset.part;
+    l.hidden = !(k in now);
+    if (k in now) l.querySelector('input').value = now[k];
+    l.classList.toggle('changed', k in colors);
+  });
+  $('resetColors').hidden = !Object.keys(colors).length;
+  $('colorNote').hidden = !Object.keys(colors).length || contrast(now.text, now.background) >= 2.5;
 }
 
 function buildTabs() {
@@ -437,6 +479,8 @@ async function main() {
   segmented('theme', 'theme');
   segmented('marker', 'marker');
   segmented('format', 'format');
+  segmented('camera', 'camera');
+  segmented('speed', 'speed');
   for (const id of ['year', 'trip', 'fromDate', 'toDate', 'quality', 'maxLen']) $(id).addEventListener('change', rebuild);
   $('title').addEventListener('input', () => rebuild(400)); // wait for a pause in typing
   $('names').addEventListener('change', (e) => { state.show = { ...state.show, names: e.target.value }; rebuild(); });

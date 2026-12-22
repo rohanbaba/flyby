@@ -46,6 +46,7 @@
     <nav class="tabs" id="tabs" role="tablist">
       <button role="tab" data-tab="flights" class="on" aria-selected="true">Flights</button>
       <button role="tab" data-tab="look" aria-selected="false">Look</button>
+      <button role="tab" data-tab="motion" aria-selected="false">Motion</button>
       <button role="tab" data-tab="text" aria-selected="false">Text</button>
       <button role="tab" data-tab="size" aria-selected="false">Size</button>
     </nav>
@@ -76,10 +77,16 @@
 
     <section data-panel="look" hidden>
       <div id="look"></div>
-      <div class="field" id="colorField">Color
+      <div class="field">Colors
         <div class="swatches" id="color"></div>
+        <details class="custom">
+          <summary>Change single colors</summary>
+          <div class="parts" id="parts"></div>
+          <p class="note" id="colorNote" hidden>The highlights are hard to read on this background. Try a stronger color.</p>
+          <button class="link" id="resetColors" hidden>Undo my changes</button>
+        </details>
       </div>
-      <div class="field">Background
+      <div class="field">Theme
         <div class="seg" id="theme">
           <button data-v="dark" class="on">Dark</button><button data-v="light">Light</button>
         </div>
@@ -88,6 +95,21 @@
         <div class="seg wrap" id="marker">
           <button data-v="plane" class="on">Plane</button><button data-v="dot">Glow dot</button><button data-v="rocket">Rocket</button><button data-v="paper">Paper plane</button><button data-v="bird">Bird</button><button data-v="hero">Hero</button>
         </div>
+      </div>
+    </section>
+
+    <section data-panel="motion" hidden>
+      <div class="field">Camera
+        <div class="seg" id="camera">
+          <button data-v="route" class="on">Whole route</button><button data-v="follow">Follow the plane</button>
+        </div>
+        <p class="note">Follow keeps the plane in the middle and flies on without a pause.</p>
+      </div>
+      <div class="field">Speed
+        <div class="seg" id="speed">
+          <button data-v="0.5">0.5x</button><button data-v="0.75">0.75x</button><button data-v="1" class="on">1x</button><button data-v="1.5">1.5x</button><button data-v="2">2x</button>
+        </div>
+        <p class="note">Changes how fast the flights go. Slower makes a longer video.</p>
       </div>
     </section>
 

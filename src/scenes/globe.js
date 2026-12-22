@@ -211,6 +211,13 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
       fragmentShader: /* glsl */ `
         uniform sampler2D uDay, uNight; uniform vec3 uSun, uAtmo;
         varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
+        // Water is where blue clearly dominates. Compared as a ratio, on a
+        // softened copy of the image, so dark deep sea counts evenly and
+        // the photo's compression blocks do not show in the sun glint.
+        float waterAt(vec2 uv) {
+          vec3 d = texture2D(uDay, uv, 3.0).rgb;
+          return smoothstep(1.05, 1.6, d.b / (max(d.r, d.g) + 0.002));
+        }
         void main() {
           vec3 n = normalize(vNormal);
           #ifdef FULL_DAY
@@ -219,8 +226,8 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
             float face = max(dot(n, vView), 0.0);
             #ifndef MAP
               c = pow(c, vec3(0.8)) * 1.18;
-              float sea = smoothstep(0.01, 0.06, c.b - max(c.r, c.g));
-              c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(uSun + vView)), 0.0), 40.0) * sea * 0.35;
+              float sea = waterAt(vUv);
+              c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(uSun + vView)), 0.0), 60.0) * sea * 0.16;
             #endif
             c *= 0.62 + 0.38 * smoothstep(0.0, 0.75, max(dot(n, uSun), 0.0));
             gl_FragColor = vec4(c + uAtmo * pow(1.0 - face, 2.5) * 0.7, 1.0);
@@ -242,10 +249,10 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
             nightCol += dot(dayCol, vec3(0.333)) * vec3(0.10, 0.17, 0.34);
           #endif
           vec3 col = mix(nightCol, lit, dayMix);
-          // Sun glint on oceans (water = where blue clearly dominates).
-          float water = smoothstep(0.01, 0.06, dayCol.b - max(dayCol.r, dayCol.g));
+          // Sun glint on oceans.
+          float water = waterAt(vUv);
           vec3 h = normalize(uSun + vView);
-          col += vec3(1.0, 0.92, 0.8) * pow(max(dot(n, h), 0.0), 60.0) * water * 0.6 * dayMix;
+          col += vec3(1.0, 0.92, 0.8) * pow(max(dot(n, h), 0.0), 90.0) * water * 0.28 * dayMix;
           // Atmospheric haze toward the edge on the lit side.
           float rim = pow(1.0 - max(dot(n, vView), 0.0), 2.5);
           col += uAtmo * rim * (0.15 + 0.6 * dayMix);

@@ -3,6 +3,7 @@
 // record it straight into a video file. Everything is a function of time.
 import * as THREE from 'three';
 import { span, ease, clamp01 } from './geo.js';
+import { flown } from './timeline.js';
 import { resolveShow } from './options.js';
 import { LOGO_ASPECT } from './brand.js';
 
@@ -69,13 +70,13 @@ export function createHud(canvas, config, look, logo = null) {
     for (const ch of text) w += ctx.measureText(ch).width;
     return w + spacing * size * Math.max(0, [...text].length - 1);
   }
-  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0 }) {
+  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0, shade: halo = shade }) {
     if (!str || alpha <= 0.001) return 0;
     ctx.font = `${weight} ${size}px ${family}`;
     ctx.fillStyle = color;
     ctx.globalAlpha = alpha;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = `rgba(${shade},0.75)`;
+    ctx.shadowColor = `rgba(${halo},0.75)`;
     ctx.shadowBlur = shadow * rem;
     const w = measure(str, size, spacing);
     let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
@@ -225,8 +226,7 @@ export function createHud(canvas, config, look, logo = null) {
         let flightsNow = 0;
         let countriesNow = 0;
         segs.forEach((seg, i) => {
-          const dur = seg.end - seg.start;
-          const p = ease.inOutSine(span(t, seg.start + Math.min(dur * 0.22, 0.8), seg.end - Math.min(dur * 0.12, 0.35)));
+          const p = flown(seg, t);
           if (p >= 1) {
             kmNow = cumKm[i];
             flightsNow = i + 1;
@@ -331,13 +331,26 @@ export function createHud(canvas, config, look, logo = null) {
 
         if (show.labels) {
           const lf = Math.min(span(t, seg.start + 0.1, seg.start + 0.5), 1 - span(t, seg.end - 0.3, seg.end));
-          const lt = Math.min(span(t, active.flyEnd - 0.25, active.flyEnd + 0.15), 1 - span(t, seg.end - 0.25, seg.end));
+          // The follow camera is on its way to the arrival airport, so its
+          // name shows earlier.
+          const toAt = active.flyEnd - (seg.follow ? Math.min(1, dur * 0.4) : 0.25);
+          const lt = Math.min(span(t, toAt, toAt + Math.min(0.4, dur * 0.2)), 1 - span(t, seg.end - 0.25, seg.end));
+          // Follow camera: the departure name shows once the plane is clear of
+          // it, and is gone before the arrival name comes in.
+          let left = 1;
+          if (seg.follow) {
+            const plane = project(arc.curve.getPointAt(fly), camera);
+            const home = project(arc.curve.getPointAt(0), camera);
+            left = clamp01((Math.hypot(plane.x - home.x, plane.y - home.y) / rem - 3) / 2) * (1 - span(t, toAt - Math.min(0.3, dur * 0.15), toAt));
+          }
+          const onDark = look.lightLabels ? { color: '#f4f7fb', shade: '0,0,0' } : {};
           for (const [pos, ap, code, o] of [
-            [arc.curve.getPointAt(0), f.fromAirport, f.from, lf],
+            [arc.curve.getPointAt(0), f.fromAirport, f.from, lf * left],
             [arc.curve.getPointAt(1), f.toAirport, f.to, lt],
           ]) {
             if (o <= 0) continue;
             const p = project(pos, camera);
+            if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue; // airport is out of the picture
             const a = o * clamp01(p.facing * 4);
             const name = ap.city || ap.name;
             // Measure first: the label goes right of the airport, or left of
@@ -348,10 +361,20 @@ export function createHud(canvas, config, look, logo = null) {
             const codeW = show.codes ? 0.6 * rem + measure(code, 0.8 * rem, 0.2) : 0;
             const w = nameW + codeW;
             let x = p.x + 1.1 * rem;
-            if (x + w > W - pad) x = p.x - 1.1 * rem - w;
-            if (hits(x, p.y - 0.8 * rem, w, 1.6 * rem)) continue;
-            text(name, x, p.y, { size: 1.15 * rem, weight: 500, family: FONTS.display, alpha: a, shadow: 1 });
-            if (show.codes) text(code, x + nameW + 0.6 * rem, p.y, { size: 0.8 * rem, spacing: 0.2, color: accent, alpha: a, shadow: 1 });
+            // Following the plane, sliding along the edge looks calmer than
+            // jumping to the other side.
+            if (x + w > W - pad) x = seg.follow ? W - pad - w : p.x - 1.1 * rem - w;
+            // It also keeps names on the side of the airport the plane is not
+            // using: below when it leaves northward or arrives from the north.
+            let ly = p.y;
+            if (seg.follow) {
+              const arriving = ap === f.toAirport;
+              const beside = arc.curve.getPointAt(arriving ? 0.9 : 0.1).normalize().y;
+              ly += (beside >= pos.clone().normalize().y ? 4 : -4) * rem;
+            }
+            if (hits(x, ly - 0.8 * rem, w, 1.6 * rem)) continue;
+            text(name, x, ly, { ...onDark, size: 1.15 * rem, weight: 500, family: FONTS.display, alpha: a, shadow: 1 });
+            if (show.codes) text(code, x + nameW + 0.6 * rem, ly, { size: 0.8 * rem, spacing: 0.2, color: accent, ...onDark, alpha: a, shadow: 1 });
           }
         }
       }
