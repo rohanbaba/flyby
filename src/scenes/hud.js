@@ -116,6 +116,13 @@ export function createHud(canvas, config, look, logo = null) {
     return w;
   }
 
+  // Signs the opening and the closing screen, like a film credit: centered at
+  // the bottom, in the same spot both times and clear of the globe's title.
+  function signature(alpha) {
+    const h = 2.3 * rem;
+    brand(W / 2, footY - h / 2, h, { align: 'center', alpha: alpha * 0.95, textSize: rem });
+  }
+
   // Airline and flight number, e.g. "IndiGo 6E5099" or "6E5099".
   function airlineLine(f) {
     const flight = show.flightNumber ? f.flight : '';
@@ -199,7 +206,7 @@ export function createHud(canvas, config, look, logo = null) {
       if (io > 0) {
         // Tall frames: below the globe, not across it.
         const cy = H * (aspect < 0.7 ? 0.6 : 0.5) + iy * rem;
-        if (show.brand) brand(W / 2, cy - (useLogo ? 5.2 : 4.4) * rem, 2.8 * rem, { align: 'center', alpha: io, textSize: rem });
+        if (show.brand) signature(io);
         if (show.title) {
           const size = fit(title, (portrait ? 4 : 5.2) * rem, W - 2 * pad, 700, FONTS.display);
           text(title, W / 2, cy, { size, weight: 700, family: FONTS.display, align: 'center', alpha: io, shadow: 3 });
@@ -211,11 +218,11 @@ export function createHud(canvas, config, look, logo = null) {
       const live = Math.min(span(t, timeline.intro - 0.2, timeline.intro + 0.6), 1 - span(t, timeline.flightsEnd, timeline.flightsEnd + 0.6));
       if (live > 0) {
         const by = topY;
-        let bx = pad;
-        if (show.brand) bx += brand(bx, by, 2.0 * rem, { alpha: live, textSize: 0.85 * rem }) + 1.1 * rem;
+        // The title has the left corner to itself, the mark has the right.
+        const markW = show.brand ? brand(W - pad, by, 1.9 * rem, { align: 'right', alpha: live * 0.9, textSize: 0.85 * rem }) + 1.6 * rem : 0;
         if (show.title) {
-          const size = fit(title.toUpperCase(), 0.85 * rem, W - pad - bx, 400, FONTS.body, 0.22);
-          text(title.toUpperCase(), bx, by, { size, spacing: 0.22, alpha: live * 0.7 });
+          const size = fit(title.toUpperCase(), 0.95 * rem, W - 2 * pad - markW, 400, FONTS.body, 0.22);
+          text(title.toUpperCase(), pad, by, { size, spacing: 0.22, alpha: live * 0.8 });
         }
         boxes.push({ x: 0, y: by - 1.4 * rem, w: W, h: 2.8 * rem });
       }
@@ -393,7 +400,7 @@ export function createHud(canvas, config, look, logo = null) {
         ctx.fillRect(0, 0, W, H);
 
         let [o, dy] = enterExit(t, o0, end, 0.7);
-        if (show.title) text(title.toUpperCase(), W / 2, cy - 5.6 * rem + dy * rem, { size: rem, weight: 700, family: FONTS.display, color: accent, spacing: 0.5, align: 'center', alpha: o });
+        if (show.title) text(title.toUpperCase(), W / 2, cy - 5.6 * rem + dy * rem, { size: fit(title.toUpperCase(), rem, W - 2 * pad, 700, FONTS.display, 0.5), weight: 700, family: FONTS.display, color: accent, spacing: 0.5, align: 'center', alpha: o });
         [o, dy] = enterExit(t, o0 + 0.35, end, 0.8);
         const hs = fit(headline, (portrait ? 3 : 4.2) * rem, W - 2 * pad, 700, FONTS.display);
         text(headline, W / 2, cy - 2.4 * rem + dy * rem, { size: hs, weight: 700, family: FONTS.display, align: 'center', alpha: o, shadow: 2 });
@@ -423,21 +430,8 @@ export function createHud(canvas, config, look, logo = null) {
           });
         });
         if (show.brand) {
-          [o, dy] = enterExit(t, o0 + 2.2, end, 0.8);
-          const fy = cy + 2.4 * rem + rows.length * 5.4 * rem + 1.6 * rem;
-          if (useLogo) {
-            // "MADE WITH" followed by the logo, centered as one line.
-            const size = 0.75 * rem;
-            ctx.font = `400 ${size}px ${FONTS.body}`;
-            const tw = measure('MADE WITH', size, 0.45);
-            const lh = 1.5 * rem;
-            const gap = 0.8 * rem;
-            const x0 = W / 2 - (tw + gap + lh * LOGO_ASPECT.full) / 2;
-            text('MADE WITH', x0, fy + dy * rem, { size, spacing: 0.45, alpha: o * 0.55 });
-            brand(x0 + tw + gap, fy + dy * rem, lh, { alpha: o * 0.85 });
-          } else {
-            text('MADE WITH FLYBY', W / 2, fy + dy * rem, { size: 0.8 * rem, spacing: 0.45, align: 'center', alpha: o * 0.45 });
-          }
+          [o] = enterExit(t, o0 + 2.2, end, 0.8);
+          signature(o);
         }
       }
     },

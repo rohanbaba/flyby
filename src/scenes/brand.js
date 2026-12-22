@@ -10,12 +10,16 @@ const Y = 'M952 391 Q945 370 968 370 H1008 Q1025 370 1031 389 L1072 499 L1113 38
 const WORD = `<path d="M656 393 Q656 371 677 371 H694 V356 Q694 288 772 288 Q795 288 813 295 Q825 300 822 315 L818 339 Q815 350 801 347 Q794 345 785 345 Q763 345 763 369 V371 H802 Q821 371 821 390 V409 Q821 428 803 428 H763 V579 Q763 600 742 600 H715 Q694 600 694 579 V428 H677 Q656 428 656 409Z"/><g transform="translate(-32)"><path fill-rule="evenodd" d="M873 311 Q873 289 895 289 H921 Q943 289 943 311 V579 Q943 600 921 600 H894 Q872 600 872 578Z M1186 310 Q1186 289 1206 289 H1234 Q1255 289 1255 310 V389 C1272 375 1290 366 1317 366 C1373 366 1415 410 1415 481 C1415 552 1380 603 1319 603 C1290 603 1268 592 1251 576 Q1250 600 1230 600 H1206 Q1186 600 1186 579Z M1252 483 C1252 448 1270 431 1298 431 C1328 431 1346 451 1346 484 C1346 517 1327 537 1298 537 C1270 537 1252 516 1252 483Z"/><path d="${Y}"/><path transform="translate(453)" d="${Y}"/></g>`;
 
 export const LOGO_COLORS = {
-  dark: { wing: '#FFFFFF', sky: '#78A7F2', land: '#1550A8', text: '#FFFFFF' },
-  light: { wing: '#FFFFFF', sky: '#78A7F2', land: '#1550A8', text: '#1550A8' },
+  // The sea is brighter on dark, where navy would disappear. On light, a thin
+  // navy rim keeps the white wing inside the window.
+  dark: { wing: '#FFFFFF', sky: '#10D5AE', land: '#17689C', text: '#FFFFFF', rim: 'none' },
+  light: { wing: '#FFFFFF', sky: '#10D5AE', land: '#0D3E63', text: '#0F3E63', rim: '#0D3E63' },
 };
 
+const GAP = 30; // extra room between the window and the name
+
 // Tight box around the artwork. Full logo is about 2.5 times wider than tall.
-const BOX = { full: [130, 156, 1485, 600], icon: [130, 156, 480, 600] };
+const BOX = { full: [130, 156, 1485 + GAP, 600], icon: [130, 156, 480, 600] };
 
 // kind: 'full' (icon + name) or 'icon'. colors: one of LOGO_COLORS, or
 // { text: 'currentColor' } style overrides for CSS.
@@ -24,8 +28,9 @@ export function logoSvg(kind = 'full', colors = LOGO_COLORS.dark) {
   const [x, y, w, h] = BOX[kind];
   const scale = 1600 / w;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${Math.round(w * scale)}" height="${Math.round(h * scale)}" role="img" aria-label="Flyby">`
-    + `<path fill="${c.wing}" d="${ICON.wing}"/><path fill="${c.sky}" d="${ICON.sky}"/><path fill="${c.land}" d="${ICON.land}"/>`
-    + (kind === 'full' ? `<g fill="${c.text}">${WORD}</g>` : '')
+    + `<path fill="${c.wing}" d="${ICON.wing}"/><path fill="${c.sky}" d="${ICON.sky}"/><path class="land" fill="${c.land}" d="${ICON.land}"/>`
+    + `<path class="rim" fill="none" stroke="${c.rim}" stroke-width="14" d="${ICON.wing}"/>`
+    + (kind === 'full' ? `<g fill="${c.text}" transform="translate(${GAP})">${WORD}</g>` : '')
     + '</svg>';
 }
 
