@@ -1,7 +1,7 @@
 // The phone app's version of web/platform.js: flights are kept in the app's
 // own storage, and videos go to Photos or the share sheet. Nothing here talks
 // to a server.
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { Share } from '@capacitor/share';
@@ -20,6 +20,11 @@ export async function loadFlights() {
 export async function saveFlights(records) {
   if (records.length) await Preferences.set({ key: KEY, value: JSON.stringify(records) });
   else await Preferences.remove({ key: KEY });
+}
+
+// The clock and battery at the top of the screen, readable on the page's theme.
+export function barsFor(theme) {
+  SystemBars.setStyle({ style: theme === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {});
 }
 
 const base64 = (blob) => new Promise((resolve, reject) => {
