@@ -1,13 +1,14 @@
 // Flyby web app: pick flights and options, preview live, and record the
 // video on this device. Nothing is uploaded anywhere.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { parseFlights, mergeFlights, makeFlight, toRecord, filterFlights, summarize, describeSummary } from '../src/ingest/flights.js';
+import { parseFlights, mergeFlights, makeFlight, toRecord, filterFlights, summarize, describeSummary, autoTitle, flownDates, yearsOf } from '../src/ingest/flights.js';
 import { buildTimeline } from '../src/scenes/timeline.js';
 import { DEFAULT_SHOW, SHOW_LABELS } from '../src/scenes/options.js';
 import { LOOKS, PALETTES, PALETTE_LABELS, COLOR_PARTS, currentColors, resolveLook, contrast } from '../src/scenes/looks.js';
 import { frameSize } from '../src/scenes/formats.js';
 import { setup, renderAt, composite, getDuration, destroy } from '../src/scenes/main.js';
-import { logoSvg } from '../src/scenes/brand.js';
+import { COLORS } from '../src/brand.js';
+import { pageLogo } from '../src/scenes/brand.js';
 import { setupFlights } from './flights-ui.js';
 // The phone app swaps this file for app/platform.js (see scripts/build-web.mjs).
 import * as platform from './platform.js';
@@ -66,7 +67,7 @@ function importCsv(text, name) {
     const n = (k) => `${k} ${k === 1 ? 'flight' : 'flights'}`;
     const known = flights.length - added;
     const why = [...new Set(skipped.map((s) => s.reason.replace(/ ".*"| [A-Z0-9]{3,4}$/, '')))].join(', ');
-    setMine(all, { year: flights.at(-1).date.slice(0, 4) });
+    setMine(all, { year: yearsOf(flights).at(-1) });
     say(`Added ${n(added)} from ${name}` + (known ? `, ${known} already here` : '') + (skipped.length ? `, ${skipped.length} ${skipped.length === 1 ? 'row' : 'rows'} skipped (${why})` : '') + '.');
   } catch (e) {
     say(e.message, true);
@@ -75,7 +76,7 @@ function importCsv(text, name) {
 
 // Saves and shows your flights. With none left, the samples come back.
 // show: the flight just added, which the preview jumps to.
-function setMine(flights, { show, year, save = true } = {}) {
+function setMine(flights, { show, year, wait, save = true } = {}) {
   state.mine = flights;
   if (save) {
     platform.saveFlights(flights.map(toRecord)).catch(() => {
@@ -87,17 +88,17 @@ function setMine(flights, { show, year, save = true } = {}) {
   fillFilters(year);
   if (show && !selectedFlights().includes(show)) {
     // The filters hide the new flight: open them up to its year.
-    fillFilters(show.date.slice(0, 4), true);
+    fillFilters(flownDates(flights)[flights.indexOf(show)].slice(0, 4), true);
   }
   state.showing = show || null;
   flightsUi.render(flights);
   say(usingSample ? 'Showing sample flights. Add your first one above.' : '');
-  rebuild(show ? 500 : 120); // a short wait keeps fast typing smooth
+  rebuild(wait || (show ? 500 : 120)); // a short wait keeps fast typing smooth
 }
 
 // Lists the years and trips in use, keeping the current choices that still fit.
 function fillFilters(year, reset = false) {
-  const years = [...new Set(state.all.map((f) => f.date.slice(0, 4)))].sort();
+  const years = yearsOf(state.all);
   const trips = [...new Set(state.all.map((f) => f.trip).filter(Boolean))];
   const was = { year: $('year').value, trip: $('trip').value, first: !$('year').options.length };
   // Options are built as elements, never from HTML: trip names come from
@@ -125,9 +126,8 @@ function selectedFlights() {
 function buildConfig(width, height) {
   const flights = selectedFlights();
   if (!flights.length) return null;
-  const years = [...new Set(flights.map((f) => f.date.slice(0, 4)))];
   const summary = summarize(flights);
-  const auto = $('trip').value || (years.length === 1 ? `${years[0]} in the air` : `${years[0]} to ${years.at(-1)}`);
+  const auto = autoTitle(flights, $('trip').value);
   $('title').placeholder = auto;
   return {
     width,
@@ -537,6 +537,9 @@ function buildTabs() {
       x.setAttribute('aria-selected', x === b);
     });
     document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
+    // The video is pinned on every tab but Flights: keep the tabs clear of it.
+    document.body.dataset.tab = b.dataset.tab;
+    $('tabs').scrollIntoView({ block: 'nearest' });
   });
 }
 
@@ -562,8 +565,38 @@ async function loadFlights() {
 
 let flightsUi;
 
+// The page's own colors. They follow the device until the toggle is used, and
+// again once it is back on what the device uses. The video has its own
+// setting, under Look.
+function setupTheme() {
+  const root = document.documentElement;
+  const light = matchMedia('(prefers-color-scheme: light)');
+  const metas = [...document.querySelectorAll('meta[name=theme-color]')];
+  const device = () => (light.matches ? 'light' : 'dark');
+  const current = () => root.dataset.theme || device();
+  const show = () => {
+    $('appTheme').setAttribute('aria-checked', current() === 'dark');
+    for (const m of metas) m.content = COLORS[root.dataset.theme || (m.media.includes('light') ? 'light' : 'dark')].page.bg;
+    platform.barsFor?.(current());
+  };
+  $('appTheme').addEventListener('click', () => {
+    const next = current() === 'dark' ? 'light' : 'dark';
+    const own = next !== device();
+    if (own) root.dataset.theme = next;
+    else delete root.dataset.theme;
+    try {
+      if (own) localStorage.setItem('flyby.theme', next);
+      else localStorage.removeItem('flyby.theme');
+    } catch { /* private window: it lasts until the page closes */ }
+    show();
+  });
+  light.addEventListener('change', show);
+  show();
+}
+
 async function main() {
-  $('logo').innerHTML = logoSvg('full', { text: 'currentColor' });
+  $('logo').innerHTML = pageLogo();
+  setupTheme();
   buildChecks();
   buildLooks();
   buildTabs();
@@ -613,6 +646,10 @@ async function main() {
     draw();
   });
   $('exportBtn').addEventListener('click', exportVideo);
+  $('aboutBtn').addEventListener('click', () => $('about').showModal());
+  $('aboutClose').addEventListener('click', () => $('about').close());
+  // A tap outside the box closes it too.
+  $('about').addEventListener('click', (e) => e.target === $('about') && $('about').close());
   addEventListener('resize', fitStage);
   requestAnimationFrame(tick);
   $('busy').hidden = false;

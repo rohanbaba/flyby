@@ -256,6 +256,7 @@ async function build(config, container) {
   const hud = createHud(hudCanvas, config, look, logo);
 
   state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, follow, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
+  hud.plan(arcs, aimCamera);
   // Draw one frame so shaders compile before timing starts.
   renderAt(0);
 }
@@ -304,7 +305,8 @@ function cameraAt(t) {
   return c;
 }
 
-export function renderAt(t) {
+// Puts the 3D camera where it belongs at time t.
+function aimCamera(t) {
   const s = state;
   const cam = s.follow ? s.follow(t) : cameraAt(t);
   // Sit a little south of the target and look slightly above the surface,
@@ -327,6 +329,12 @@ export function renderAt(t) {
   }
   s.camera.lookAt(look);
   s.camera.updateMatrixWorld(); // the labels are placed before the 3D view is drawn
+  return s.camera;
+}
+
+export function renderAt(t) {
+  const s = state;
+  aimCamera(t);
   s.globe.update(t, s.camera);
 
   const segs = s.timeline.segments;
@@ -375,7 +383,7 @@ export function renderAt(t) {
     pulse(arc.depRing, flyStart - 0.1, ringSize);
     pulse(arc.arrRing, flyEnd - 0.05, ringSize * 1.3);
 
-    if (t >= seg.start && t < seg.end) active = { arc, seg, fly, flyStart, flyEnd };
+    if (t >= seg.start && t < seg.end) active = { arc, seg, fly };
   });
 
   s.airportDots.forEach((d) => {
@@ -384,7 +392,7 @@ export function renderAt(t) {
     d.sprite.material.opacity = on * clamp01(facing * 3);
   });
 
-  s.hud.update(t, active, s.camera, s.pixelScale);
+  s.hud.update(t, active, s.camera);
   s.composer.render();
 }
 

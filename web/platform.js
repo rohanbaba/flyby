@@ -14,3 +14,4 @@ export async function saveFlights(records) {
 
 export const saveVideo = null;
 export const shareVideo = null;
+export const barsFor = null; // the browser colors its own bars

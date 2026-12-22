@@ -6,6 +6,10 @@
 <title>Flyby privacy policy</title>
 <meta name="description" content="Flyby works entirely on your device. Your flights and videos are never uploaded.">
 <meta name="color-scheme" content="dark light">
+<script>
+// Before the page draws, so it never flashes in the wrong theme.
+try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+</script>
 <link rel="stylesheet" href="style.css">
 <style>
 .doc { max-width: 640px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 20px 60px; }
