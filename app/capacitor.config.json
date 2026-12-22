@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.rohanbaba.flyby",
+  "appName": "Flyby",
+  "webDir": "www",
+  "backgroundColor": "#05070d",
+  "zoomEnabled": false
+}
