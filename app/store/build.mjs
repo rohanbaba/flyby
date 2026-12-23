@@ -5,7 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, rename } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { APP_ICON, COLORS } from '../../src/brand.js';
+import { COLORS } from '../../src/brand.js';
+import { appIconSvg } from '../../scripts/app-icon.mjs';
 import { logoSvg } from '../../src/scenes/brand.js';
 import { serve } from '../../test/browser/serve.js';
 
@@ -39,6 +40,8 @@ async function capture(phone) {
   await page.waitForSelector('body.loaded', { timeout: 40000 });
   await page.setInputFiles('#fileInput', new URL('../../data/sample/sample-flights.csv', import.meta.url).pathname);
   await page.waitForFunction(() => document.querySelectorAll('#mineList .flight').length > 3);
+  await page.tap('#sheetDone');
+  await page.waitForTimeout(700);
   const press = (id, v) => page.evaluate(([i, x]) => document.querySelector(`#${i} button[data-v="${x}"]`).click(), [id, v]);
   const shots = {};
   for (const s of SCREENS) {
@@ -68,7 +71,7 @@ async function draw(file, width, height, body, { clear = false } = {}) {
   await canvas.goto(`${site.url}privacy.html`); // for the fonts
   await canvas.setContent(`<link rel="stylesheet" href="${site.url}style.css"><style>
     html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: ${clear ? 'transparent' : page_.bg}; }
-    .art { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 0, ${APP_ICON.inner}, ${page_.bg} 65%); color: ${page_.text}; text-align: center; font-family: Grotesk; font-weight: 700; }
+    .art { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 0, #1a3247, ${page_.bg} 65%); color: ${page_.text}; text-align: center; font-family: Grotesk; font-weight: 700; }
   </style><div class="art">${body}</div>`, { waitUntil: 'load' });
   await canvas.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]));
   await canvas.screenshot({ path: new URL(file, out).pathname, omitBackground: clear });
@@ -92,7 +95,7 @@ await draw('android/banner.png', 1024, 500, `
     <div style="height:112px">${logoSvg('full').replace(/width="\d+" height="\d+"/, 'style="height:100%;display:block;margin-left:0"')}</div>
     <p style="font-size:38px;line-height:1.15;margin:28px 0 0">Your flights,<br>as a film</p></div>
   <img src="data:image/png;base64,${all.android['1-film']}" style="position:absolute;right:84px;top:44px;width:300px;border-radius:28px;outline:4px solid #2b3e50;transform:rotate(5deg)">`);
-await draw('android/icon.png', 512, 512, `<div style="position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 38%, ${APP_ICON.inner}, ${APP_ICON.outer} 70%)"><div style="height:62%">${logoSvg('icon').replace(/width="\d+" height="\d+"/, 'style="height:100%;display:block"')}</div></div>`, { clear: true });
+await draw('android/icon.png', 512, 512, `<div style="position:absolute;inset:0">${appIconSvg(0.6)}</div>`);
 // Google asks for a 32-bit picture.
 const icon = new URL('android/icon.png', out).pathname;
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', icon, '-pix_fmt', 'rgba', `${icon}.new.png`]);

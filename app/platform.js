@@ -44,6 +44,24 @@ export function onBack(back) {
   });
 }
 
+// A file opened with Flyby from another app, like Gmail, Files or Flighty. The
+// phone hands over a copy, which is removed once it was read.
+export function onFile(opened) {
+  App.addListener('appUrlOpen', async ({ url }) => {
+    if (!/^(file|content):/.test(url)) return;
+    try {
+      const { data } = await Filesystem.readFile({ path: url });
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const name = decodeURIComponent(url.split('/').pop());
+      opened(bytes, /\.\w+$/.test(name) ? name : 'that file');
+    } catch {
+      opened(null);
+    }
+    // Only the copy: iPhones put those in the app's own Inbox folder.
+    if (/^file:.*\/Documents\/Inbox\//.test(url)) Filesystem.deleteFile({ path: url }).catch(() => {});
+  });
+}
+
 export const SAVED = Capacitor.getPlatform() === 'ios' ? 'Saved to Photos' : 'Saved to your gallery';
 
 const base64 = (blob) => new Promise((resolve, reject) => {
