@@ -20,6 +20,8 @@ export async function write(key, value) {
   else await Preferences.set({ key, value });
 }
 
+export const onWrite = null; // an app has no second tab
+
 // The clock and battery at the top of the screen, readable on the page's theme.
 export function barsFor(theme) {
   SystemBars.setStyle({ style: theme === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {});
