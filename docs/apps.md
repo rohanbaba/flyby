@@ -68,3 +68,8 @@ The version is in the main `package.json`, for the website and both apps.
 The Android app has no internet permission, so nothing can leave the phone.
 Something that needs the internet later (an account, payments) must add it back
 in `AndroidManifest.xml`, together with a new privacy policy.
+
+## Store pages
+
+`app/store/listing.md` has every text and answer the stores ask for.
+`node app/store/build.mjs` makes the pictures in `output/store/`.
