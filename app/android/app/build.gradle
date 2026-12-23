@@ -3,9 +3,19 @@ apply plugin: 'com.android.application'
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
-def junitVersion = rootProject.ext.junitVersion
-def androidxJunitVersion = rootProject.ext.androidxJunitVersion
-def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+// One version for the website and both apps: the one in package.json. Google
+// Play wants a higher number with every upload: raise the version, or add
+// -PbuildNumber=1, 2, ... (up to 99) to upload the same version again.
+def flybyVersion = new groovy.json.JsonSlurper().parse(file('../../../package.json')).version
+def (major, minor, patch) = flybyVersion.tokenize('.')*.toInteger()
+def buildNumber = (findProperty('buildNumber') ?: '0').toInteger()
+
+// The key for Google Play is described in keystore.properties, which never
+// goes into git (see docs/apps.md). Without it the release is not signed.
+def keyFile = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
 
 android {
     namespace = "io.github.rohanbaba.flyby"
@@ -13,18 +23,29 @@ android {
     defaultConfig {
         applicationId "io.github.rohanbaba.flyby"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionCode major * 1000000 + minor * 10000 + patch * 100 + buildNumber
+        versionName flybyVersion
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (keyFile.exists()) {
+            release {
+                storeFile rootProject.file(key.storeFile)
+                storePassword key.storePassword
+                keyAlias key.keyAlias
+                keyPassword key.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keyFile.exists()) signingConfig signingConfigs.release
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -36,18 +57,6 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    testImplementation "junit:junit:$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
 
 apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}

@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "sync": "node ../scripts/build-web.mjs --app && cap sync",
+    "sync": "node ../scripts/build-web.mjs --app && node version.mjs && cap sync",
     "android": "npm run sync && cap run android",
     "ios": "npm run sync && cap run ios"
   },
