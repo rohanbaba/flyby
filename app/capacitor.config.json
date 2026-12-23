@@ -3,5 +3,11 @@
   "appName": "Flyby",
   "webDir": "www",
   "backgroundColor": "#0b1420",
-  "zoomEnabled": false
+  "zoomEnabled": false,
+  "server": {
+    "errorPath": "update.html"
+  },
+  "android": {
+    "minWebViewVersion": 111
+  }
 }

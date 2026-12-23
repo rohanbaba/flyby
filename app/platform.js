@@ -1,31 +1,48 @@
 // The phone app's version of web/platform.js: flights are kept in the app's
 // own storage, and videos go to Photos or the share sheet. Nothing here talks
 // to a server.
-import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Preferences } from '@capacitor/preferences';
 import { Share } from '@capacitor/share';
 
 // Written for this app: VideoSaver.swift and VideoSaver.java.
 const VideoSaver = registerPlugin('VideoSaver');
-const KEY = 'flyby.flights';
 const FOLDER = 'videos';
 const CHUNK = 3 * 512 * 1024; // a multiple of 3, so base64 pieces join cleanly
 
-export async function loadFlights() {
-  const { value } = await Preferences.get({ key: KEY });
-  return JSON.parse(value || '[]');
-}
+export const read = async (key) => (await Preferences.get({ key })).value;
 
-export async function saveFlights(records) {
-  if (records.length) await Preferences.set({ key: KEY, value: JSON.stringify(records) });
-  else await Preferences.remove({ key: KEY });
+export async function write(key, value) {
+  if (value === null) await Preferences.remove({ key });
+  else await Preferences.set({ key, value });
 }
 
 // The clock and battery at the top of the screen, readable on the page's theme.
 export function barsFor(theme) {
   SystemBars.setStyle({ style: theme === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {});
 }
+
+// Small clicks under the finger. A phone without them simply stays still.
+const HAPTICS = {
+  select: () => Haptics.impact({ style: ImpactStyle.Light }),
+  press: () => Haptics.impact({ style: ImpactStyle.Medium }),
+  success: () => Haptics.notification({ type: NotificationType.Success }),
+  error: () => Haptics.notification({ type: NotificationType.Error }),
+};
+export const haptic = (kind) => { HAPTICS[kind]().catch(() => {}); };
+
+// Android's back button or gesture. back() says whether it closed something;
+// with nothing left to close, the app steps aside and keeps its place.
+export function onBack(back) {
+  App.addListener('backButton', () => {
+    if (!back()) App.minimizeApp();
+  });
+}
+
+export const SAVED = Capacitor.getPlatform() === 'ios' ? 'Saved to Photos' : 'Saved to your gallery';
 
 const base64 = (blob) => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -64,3 +81,8 @@ export async function shareVideo(blob, name) {
     if (!/cancel/i.test(e.message || '')) throw e; // closing the sheet is fine
   }
 }
+
+// Not there yet. An account and a store plug in here; the Settings screen and
+// plan.js pick them up by themselves.
+export const account = null; // { panel(): elements for Settings }
+export const store = null; // see createPlan in plan.js
