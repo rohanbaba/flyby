@@ -22,6 +22,7 @@ await build({
   format: 'iife',
   target: ['chrome100', 'safari16', 'firefox110'],
   outfile: new URL('app.js', out).pathname,
+  define: { __VERSION__: JSON.stringify(JSON.parse(await readFile(from('package.json'), 'utf8')).version) },
   logLevel: 'warning',
   // The app saves and shares through the phone instead of the browser.
   plugins: forApp ? [{
@@ -40,6 +41,10 @@ const copies = [
   ['data/generated/land-dots.json', 'data/land-dots.json'],
   ['data/generated/world.json', 'data/world.json'],
   ['data/sample/sample-flights.csv', 'data/sample-flights.csv'],
+  ['node_modules/@fontsource/inter/files/inter-latin-ext-400-normal.woff2', 'fonts/inter-latin-ext-400-normal.woff2'],
+  ['node_modules/@fontsource/inter/files/inter-latin-ext-500-normal.woff2', 'fonts/inter-latin-ext-500-normal.woff2'],
+  ['node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-ext-500-normal.woff2', 'fonts/space-grotesk-latin-ext-500-normal.woff2'],
+  ['node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-ext-700-normal.woff2', 'fonts/space-grotesk-latin-ext-700-normal.woff2'],
   ['node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2', 'fonts/inter-latin-400-normal.woff2'],
   ['node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2', 'fonts/inter-latin-500-normal.woff2'],
   ['node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2', 'fonts/space-grotesk-latin-500-normal.woff2'],
@@ -58,6 +63,9 @@ for (const page of ['index.html', 'privacy.html']) {
 }
 
 if (forApp) {
+  // Shown on phones whose built-in browser is too old to make videos.
+  await cp(from('web/update.html'), new URL('update.html', out));
+  await edit('update.html', (html) => html.replace(/\{\{dark\.(\w+)\}\}/g, (_, k) => COLORS.dark.page[k]));
   // The app may only load its own files: a guarantee that nothing is sent out.
   const policy = "default-src 'self' 'unsafe-inline' blob: data:; connect-src 'self' blob: data:";
   for (const page of ['index.html', 'privacy.html']) {

@@ -1,8 +1,10 @@
 // Adding flights by hand: two airport boxes, an optional date, and the list of
-// flights, which plays from top to bottom and can be put in any order. Made to be fast for many flights in a row: after each one,
-// the next starts where the last one landed.
+// flights, which plays from top to bottom and can be put in any order. Made to
+// be fast for many flights in a row: the next starts where the last one landed.
 import { inDateOrder, makeFlight, placeFlight, sortByDate } from '../src/ingest/flights.js';
 import { searchAirports } from '../src/ingest/search.js';
+import { ask } from './dialog.js';
+import { SPRING, animate, calm } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const SHORT = 8; // flights listed before "Show all"
@@ -18,7 +20,7 @@ const placeName = (code, a) => `${a.city || a.name} (${code})`;
 
 // airports(): the airport list. flights(): your flights. change(list, opts):
 // called with the new list after every edit.
-export function setupFlights({ airports, flights, change }) {
+export function setupFlights({ airports, flights, change, haptic = () => {} }) {
   const from = $('addFrom');
   const to = $('addTo');
   const list = $('places');
@@ -137,24 +139,14 @@ export function setupFlights({ airports, flights, change }) {
   list.addEventListener('pointerdown', (e) => e.preventDefault());
   list.addEventListener('mousedown', (e) => e.preventDefault());
 
-  // On a phone the keyboard needs the room: while typing here, the preview
-  // stops sticking to the top and the form moves up in its place.
-  const form = $('addForm');
-  const typing = () => form.contains(document.activeElement) && document.activeElement.type === 'text';
-  form.addEventListener('focusin', () => {
-    if (!typing() || document.body.classList.contains('typing')) return;
-    document.body.classList.add('typing');
-    if (matchMedia('(max-width: 860px)').matches) form.scrollIntoView({ block: 'start' });
-  });
-  form.addEventListener('focusout', () => setTimeout(() => {
-    if (!typing()) document.body.classList.remove('typing');
-  }, 200));
-
   $('swapBtn').addEventListener('click', () => {
     const [a, b] = [picked.get(from), picked.get(to)];
     setPlace(from, b);
     setPlace(to, a);
     close();
+    animate($('swapBtn').querySelector('svg'), [{ transform: 'rotate(-180deg)' }, { transform: 'none' }], { duration: 420, easing: SPRING });
+    animate(from, [{ transform: 'translateX(28px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }]);
+    animate(to, [{ transform: 'translateX(-28px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }]);
   });
 
   // ---- adding and changing ----
@@ -163,6 +155,7 @@ export function setupFlights({ airports, flights, change }) {
     n.hidden = !text;
     n.className = bad ? 'note err' : 'note';
     n.replaceChildren(text);
+    if (text) animate(n, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
     if (action) {
       const b = el('button', 'link', action.label);
       b.type = 'button';
@@ -197,6 +190,19 @@ export function setupFlights({ airports, flights, change }) {
     return made.flight;
   }
 
+  // A small plane crosses the button when a flight is added.
+  function takeOff(button) {
+    if (calm()) return;
+    const plane = el('i', 'plane');
+    button.append(plane);
+    plane.animate([
+      { transform: 'translateX(0) translateY(8px) rotate(4deg)', opacity: 0 },
+      { opacity: 1, offset: 0.2 },
+      { opacity: 1, offset: 0.7 },
+      { transform: `translateX(${button.offsetWidth - 20}px) translateY(-14px) rotate(-12deg)`, opacity: 0 },
+    ], { duration: 720, easing: 'cubic-bezier(.45,.05,.4,1)' }).onfinish = () => plane.remove();
+  }
+
   $('addForm').addEventListener('submit', (e) => {
     e.preventDefault();
     for (const input of [from, to]) {
@@ -215,6 +221,7 @@ export function setupFlights({ airports, flights, change }) {
     const rec = { date, from: picked.get(from), to: picked.get(to), flight: number };
     // Changing a flight keeps the details this form has no box for.
     if (editing) {
+      rec.id = editing.id;
       rec.trip = editing.trip;
       rec.aircraft = editing.aircraft;
       if (number === editing.flight) Object.assign(rec, { airline: editing.airline, airlineCode: editing.airlineCode });
@@ -225,6 +232,7 @@ export function setupFlights({ airports, flights, change }) {
     editing = null;
     last = was ? null : f;
     note(told(was ? 'Saved' : 'Added', f));
+    if (!was) takeOff($('addBtn'));
     // Next flight: leaves from where this one landed.
     setPlace(from, f.to);
     setPlace(to, '');
@@ -245,6 +253,7 @@ export function setupFlights({ airports, flights, change }) {
     if (!f) return;
     last = null;
     note(told('Added', f));
+    takeOff($('addBtn'));
     $('addDate').value = '';
     setPlace(from, f.to);
     setPlace(to, '');
@@ -271,7 +280,7 @@ export function setupFlights({ airports, flights, change }) {
     note('');
     showForm();
     render(flights());
-    $('addForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    $('controls').scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function remove(gone, text) {
@@ -289,10 +298,26 @@ export function setupFlights({ airports, flights, change }) {
   }
   $('clearBtn').addEventListener('click', () => {
     const n = flights().length;
-    if (confirm(`Delete ${n === 1 ? 'your flight' : `all ${n} flights`} from this device?`)) remove([...flights()], 'All flights deleted.');
+    ask(`Delete ${n === 1 ? 'your flight' : `all ${n} flights`} from this device?`, { yes: 'Delete', no: 'Cancel', danger: true })
+      .then((yes) => yes && remove([...flights()], 'All flights deleted.'));
   });
 
   // ---- the list ----
+  // Deleted rows slide away while the others close the gap.
+  function leave(rows, all) {
+    if (calm() || !all.length || rows.length > 3) return;
+    for (const li of rows) {
+      // A changed flight is a new one to the list: it hasn't left.
+      if (all.some((f) => f.id === li.flight.id)) continue;
+      const copy = li.cloneNode(true);
+      copy.inert = true;
+      copy.className = 'leaving';
+      copy.style.top = `${li.offsetTop}px`;
+      $('mine').append(copy);
+      copy.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(-60%)', opacity: 0 }], { duration: 280, easing: 'ease-in' }).onfinish = () => copy.remove();
+    }
+  }
+
   function render(all) {
     $('mine').hidden = !all.length;
     $('mineCount').textContent = `${all.length} ${all.length === 1 ? 'flight' : 'flights'}`;
@@ -300,6 +325,8 @@ export function setupFlights({ airports, flights, change }) {
     const first = showAll ? 0 : Math.max(0, all.length - SHORT);
     const shown = all.slice(first);
     if (editing && !shown.includes(editing) && all.includes(editing)) shown.unshift(editing);
+    const was = new Map([...$('mineList').children].map((li) => [li.flight, li.offsetTop]));
+    leave([...$('mineList').children].filter((li) => !all.includes(li.flight)), all);
     // Built as elements, never from HTML: the text comes from the user's file.
     $('mineList').replaceChildren(...shown.map((f) => {
       const i = all.indexOf(f);
@@ -328,6 +355,17 @@ export function setupFlights({ airports, flights, change }) {
       li.append(grip, main, up, down, button('x', '×', 'Delete', () => remove([f], `Deleted ${name}.`)));
       return li;
     }));
+    // Rows glide to their new places, and new ones light up for a moment.
+    if (was.size && !calm()) {
+      for (const li of $('mineList').children) {
+        const by = was.has(li.flight) ? was.get(li.flight) - li.offsetTop : null;
+        if (by === null) {
+          li.animate([{ opacity: 0, transform: 'translateX(-24px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: SPRING });
+          li.classList.add('new');
+        }
+        else if (by) li.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    }
     $('moreBtn').hidden = all.length <= SHORT;
     $('moreBtn').textContent = showAll ? `Show the last ${SHORT} only` : `Show all ${all.length}`;
   }
@@ -366,22 +404,21 @@ export function setupFlights({ airports, flights, change }) {
     let live = true;
     grip.setPointerCapture(e.pointerId);
     li.classList.add('moving');
+    haptic('press');
     const box = $('controls');
-    const scroller = getComputedStyle(box).overflowY === 'auto' ? box : document.scrollingElement;
     // The others move around it: taking the row itself out would end the drag.
     const place = () => {
+      const was = li.previousElementSibling;
       for (let n = li.previousElementSibling; n && y < n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.previousElementSibling) li.after(n);
       for (let n = li.nextElementSibling; n && y > n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.nextElementSibling) li.before(n);
+      if (li.previousElementSibling !== was) haptic('select');
     };
     const tick = () => {
       if (!live) return;
-      // The part of the page where the list can be seen.
-      const small = matchMedia('(max-width: 860px)').matches;
-      const top = small ? Math.max(0, document.querySelector('.preview').getBoundingClientRect().bottom) : box.getBoundingClientRect().top;
-      const bottom = small ? document.querySelector('.export').getBoundingClientRect().top : box.getBoundingClientRect().bottom;
+      const { top, bottom } = box.getBoundingClientRect();
       const by = y < top + 36 ? -7 : y > bottom - 36 ? 7 : 0;
       const r = list.getBoundingClientRect();
-      if ((by < 0 && r.top < top + 36) || (by > 0 && r.bottom > bottom - 36)) scroller.scrollTop += by;
+      if ((by < 0 && r.top < top + 36) || (by > 0 && r.bottom > bottom - 36)) box.scrollTop += by;
       place();
       requestAnimationFrame(tick);
     };

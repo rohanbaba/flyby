@@ -125,7 +125,7 @@ export function buildDotGlobe(look, landDots, pixelScale) {
             gl_Position = projectionMatrix * viewMatrix * wp; }`,
         fragmentShader: /* glsl */ `
           uniform vec3 uOcean; uniform vec3 uRim; varying vec3 vNormal; varying vec3 vView;
-          void main() { float f = pow(1.0 - max(dot(vNormal, vView), 0.0), 3.0);
+          void main() { float f = pow(1.0 - clamp(dot(vNormal, vView), 0.0, 1.0), 3.0);
             #ifdef LIGHT
               // Bright globe: tint toward the rim color so its edge reads.
               gl_FragColor = vec4(mix(uOcean, uRim, f * 0.55), 1.0);
@@ -223,7 +223,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
           #ifdef FULL_DAY
             // Even daylight: bright all over, a little softer at the edge.
             vec3 c = texture2D(uDay, vUv).rgb;
-            float face = max(dot(n, vView), 0.0);
+            float face = clamp(dot(n, vView), 0.0, 1.0);
             #ifndef MAP
               c = pow(c, vec3(0.8)) * 1.18;
               float sea = waterAt(vUv);
@@ -254,7 +254,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
           vec3 h = normalize(uSun + vView);
           col += vec3(1.0, 0.92, 0.8) * pow(max(dot(n, h), 0.0), 90.0) * water * 0.28 * dayMix;
           // Atmospheric haze toward the edge on the lit side.
-          float rim = pow(1.0 - max(dot(n, vView), 0.0), 2.5);
+          float rim = pow(1.0 - clamp(dot(n, vView), 0.0, 1.0), 2.5);
           col += uAtmo * rim * (0.15 + 0.6 * dayMix);
           gl_FragColor = vec4(col, 1.0);
         }`,

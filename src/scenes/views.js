@@ -115,7 +115,7 @@ function oceanSphere(look, r = 1) {
       vertexShader: SPHERE_VERT,
       fragmentShader: /* glsl */ `
         uniform vec3 uOcean, uRim; varying vec3 vNormal; varying vec3 vView;
-        void main() { float f = pow(1.0 - max(dot(normalize(vNormal), vView), 0.0), 3.0);
+        void main() { float f = pow(1.0 - clamp(dot(normalize(vNormal), vView), 0.0, 1.0), 3.0);
           #ifdef LIGHT
             gl_FragColor = vec4(mix(uOcean, uRim, f * 0.55), 1.0);
           #else
@@ -162,11 +162,12 @@ export function buildHologramGlobe(look, { world }, pixelScale, size) {
         uniform vec3 uOcean, uRim; uniform float uTime;
         varying vec3 vNormal; varying vec3 vView; varying vec3 vPos;
         void main() {
-          float f = pow(1.0 - max(dot(normalize(vNormal), vView), 0.0), 2.0);
+          float f = pow(1.0 - clamp(dot(normalize(vNormal), vView), 0.0, 1.0), 2.0);
           float lat = asin(clamp(vPos.y, -1.0, 1.0));
           // Fine scan lines, plus one bright band sweeping pole to pole.
           float scan = smoothstep(0.55, 1.0, sin(lat * 260.0) * 0.5 + 0.5);
-          float band = exp(-pow((lat - (mod(uTime * 0.35, 4.0) - 2.0)) * 9.0, 2.0));
+          float off = (lat - (mod(uTime * 0.35, 4.0) - 2.0)) * 9.0;
+          float band = exp(-off * off);
           float g = f * 0.6 + scan * 0.07 + band * 0.22;
           #ifdef LIGHT
             gl_FragColor = vec4(mix(uOcean, uRim, clamp(g, 0.0, 1.0)), 0.66 + 0.3 * f);
@@ -226,7 +227,7 @@ export function buildHexGlobe(look, { world }, pixelScale) {
         uniform vec3 uTop, uSide; varying vec3 vN; varying vec3 vUp; varying vec3 vView; varying float vRand;
         void main() {
           float top = step(0.9, dot(normalize(vN), vUp));
-          float face = max(dot(vUp, vView), 0.0);
+          float face = clamp(dot(vUp, vView), 0.0, 1.0);
           #ifdef LIGHT
             vec3 c = mix(uTop * 0.55, mix(uTop, vec3(1.0), 0.35 + vRand * 0.3), top);
           #else
@@ -274,7 +275,7 @@ export function buildMapGlobe(look, { world }, pixelScale, size) {
         vertexShader: SPHERE_VERT,
         fragmentShader: /* glsl */ `
           uniform sampler2D uMap; uniform vec3 uRim; varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
-          void main() { float f = pow(1.0 - max(dot(normalize(vNormal), vView), 0.0), 3.0);
+          void main() { float f = pow(1.0 - clamp(dot(normalize(vNormal), vView), 0.0, 1.0), 3.0);
             gl_FragColor = vec4(mix(texture2D(uMap, vUv).rgb, uRim, f * 0.6), 1.0); }`,
       }),
     ),
@@ -306,7 +307,7 @@ export async function buildReliefGlobe(look, { world }, pixelScale, size, assetB
             // Flat ground sits near 0.8 in the source: push slopes away from it.
             float h = texture2D(uRelief, vUv).r;
             float s = clamp(0.8 + (h - 0.8) * 2.0, 0.05, 1.25);
-            float face = max(dot(normalize(vNormal), vView), 0.0);
+            float face = clamp(dot(normalize(vNormal), vView), 0.0, 1.0);
             vec3 c = mix(uOcean, uLand * s, land) * mix(EDGE, 1.0, face);
             gl_FragColor = vec4(mix(c, uRim, pow(1.0 - face, 3.0) * 0.5), 1.0);
           }`,

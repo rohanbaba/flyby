@@ -64,17 +64,42 @@ export function createHud(canvas, config, look, logo = null) {
 
   // ---- text helpers -------------------------------------------------------
   // Draw text with letter spacing (in em) and return its width.
+  // The arrow is drawn, not typed: the fonts have none, and every phone would
+  // put in a different one of its own.
+  const ARROW = 0.92; // its width, in em
+  function drawArrow(x, y, size, weight) {
+    const l = x + 0.08 * size;
+    const r = x + (ARROW - 0.08) * size;
+    const head = 0.24 * size;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = (weight >= 500 ? 0.1 : 0.075) * size;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(l, y);
+    ctx.lineTo(r, y);
+    ctx.moveTo(r - head, y - head);
+    ctx.lineTo(r, y);
+    ctx.lineTo(r - head, y + head);
+    ctx.stroke();
+    ctx.restore();
+  }
+  const charWidth = (ch, size) => (ch === '→' ? ARROW * size : ctx.measureText(ch).width);
+
   function measure(text, size, spacing = 0) {
-    if (!spacing) return ctx.measureText(text).width;
+    if (!spacing) return text.split('→').reduce((w, part, i) => w + (i ? ARROW * size : 0) + ctx.measureText(part).width, 0);
     let w = 0;
-    for (const ch of text) w += ctx.measureText(ch).width;
+    for (const ch of text) w += charWidth(ch, size);
     return w + spacing * size * Math.max(0, [...text].length - 1);
   }
   function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0, shade: halo = shade }) {
     if (!str || alpha <= 0.001) return 0;
     ctx.font = `${weight} ${size}px ${family}`;
-    ctx.fillStyle = color;
-    ctx.globalAlpha = alpha;
+    // The fade goes into the colors: Safari ignores globalAlpha on text that
+    // has a shadow, and would draw it at full strength.
+    const a = Math.min(1, alpha);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(${rgb(color)},${a})`;
     ctx.textBaseline = 'middle';
     ctx.shadowColor = `rgba(${halo},0.75)`;
     ctx.shadowBlur = shadow * rem;
@@ -82,12 +107,14 @@ export function createHud(canvas, config, look, logo = null) {
     let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     if (!spacing) {
       ctx.textAlign = 'left';
-      ctx.fillText(str, cx, y);
+      if (str === '→') drawArrow(cx, y, size, weight);
+      else ctx.fillText(str, cx, y);
     } else {
       ctx.textAlign = 'left';
       for (const ch of str) {
-        ctx.fillText(ch, cx, y);
-        cx += ctx.measureText(ch).width + spacing * size;
+        if (ch === '→') drawArrow(cx, y, size, weight);
+        else ctx.fillText(ch, cx, y);
+        cx += charWidth(ch, size) + spacing * size;
       }
     }
     ctx.shadowBlur = 0;
@@ -379,7 +406,7 @@ export function createHud(canvas, config, look, logo = null) {
       drawVignette(span(t, timeline.duration - 0.8, timeline.duration));
 
       // ---- opening title -----------------------------------------------------
-      const [io, iy] = enterExit(t, 0.4, timeline.intro + 0.2, 0.9, 0.6);
+      const [io, iy] = enterExit(t, 0.4, timeline.intro - 0.05, 0.9, 0.5);
       if (io > 0) {
         // Tall frames: below the globe, not across it.
         const cy = H * (aspect < 0.7 ? 0.6 : 0.5) + iy * rem;
@@ -392,7 +419,7 @@ export function createHud(canvas, config, look, logo = null) {
       }
 
       // ---- corner brand + title ---------------------------------------------------
-      const live = Math.min(span(t, timeline.intro - 0.2, timeline.intro + 0.6), 1 - span(t, timeline.flightsEnd, timeline.flightsEnd + 0.6));
+      const live = Math.min(span(t, timeline.intro - 0.05, timeline.intro + 0.55), 1 - span(t, timeline.flightsEnd, timeline.flightsEnd + 0.6));
       if (live > 0) {
         const by = topY;
         // The title has the left corner to itself, the mark has the right.
@@ -499,10 +526,10 @@ export function createHud(canvas, config, look, logo = null) {
           if (show.progress) {
             const w = 18 * rem;
             y -= 0.14 * rem;
-            ctx.globalAlpha = co;
-            ctx.fillStyle = `rgba(${rgb(ink)},0.15)`;
+            ctx.globalAlpha = 1; // the fade is in the colors, as in text()
+            ctx.fillStyle = `rgba(${rgb(ink)},${0.15 * co})`;
             ctx.fillRect(pad, y, w, 0.14 * rem);
-            ctx.fillStyle = accent;
+            ctx.fillStyle = `rgba(${rgb(accent)},${co})`;
             ctx.shadowColor = accent;
             ctx.shadowBlur = 0.8 * rem;
             // The full line empties to the right as the next one fills.

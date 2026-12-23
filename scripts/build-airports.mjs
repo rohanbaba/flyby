@@ -14,6 +14,7 @@ const [airportsCsv, countriesCsv] = await Promise.all(
 );
 
 const overrides = JSON.parse(await readFile(new URL('./city-overrides.json', import.meta.url), 'utf8'));
+const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 // "Paris (Roissy-en-France, Val-d'Oise)" -> "Paris", "London, Essex" -> "London"
 const cleanCity = (c) => c.replace(/\s*\(.*?\)\s*/g, ' ').split(',')[0].trim();
 
@@ -23,14 +24,18 @@ const out = {};
 for (const a of parseCsvObjects(airportsCsv)) {
   const iata = a.iata_code;
   if (!/^[A-Z0-9]{3}$/.test(iata) || a.type === 'closed') continue;
+  // The official town stays findable: "Köln" finds Cologne.
+  const town = cleanCity(a.municipality);
+  const city = overrides[iata] || town;
   const entry = {
     name: a.name,
-    city: overrides[iata] || cleanCity(a.municipality),
+    city,
     country: countries[a.iso_country] || a.iso_country,
     cc: a.iso_country,
     lat: +(+a.latitude_deg).toFixed(4),
     lon: +(+a.longitude_deg).toFixed(4),
     ...(/^[A-Z]{4}$/.test(a.icao_code || a.gps_code) ? { icao: a.icao_code || a.gps_code } : {}),
+    ...(town !== city && plain(town) !== plain(city) && !plain(a.name).includes(plain(town)) ? { aka: town } : {}),
     r: Math.max(0, (rank[a.type] || 0) - (a.scheduled_service === 'yes' ? 0 : 1)),
   };
   // Some codes appear twice (heliports etc.): keep the biggest airport.

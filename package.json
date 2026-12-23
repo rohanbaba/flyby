@@ -1,6 +1,6 @@
 {
   "name": "flyby",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Turn your flight history into a cinematic globe animation.",
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,8 @@
     "build:web": "node scripts/build-web.mjs",
     "serve:web": "npm run build:web && npx --yes serve site",
     "brand": "node scripts/build-brand.mjs && npm run build:web",
+    "test": "node --test \"test/*.test.js\"",
+    "test:app": "npm run build:web && node --test \"test/browser/*.test.js\"",
     "build:thumbs": "node scripts/build-thumbs.mjs"
   },
   "engines": {
