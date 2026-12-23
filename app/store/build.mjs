@@ -95,7 +95,7 @@ await draw('android/banner.png', 1024, 500, `
     <div style="height:112px">${logoSvg('full').replace(/width="\d+" height="\d+"/, 'style="height:100%;display:block;margin-left:0"')}</div>
     <p style="font-size:38px;line-height:1.15;margin:28px 0 0">Your flights,<br>as a film</p></div>
   <img src="data:image/png;base64,${all.android['1-film']}" style="position:absolute;right:84px;top:44px;width:300px;border-radius:28px;outline:4px solid #2b3e50;transform:rotate(5deg)">`);
-await draw('android/icon.png', 512, 512, `<div style="position:absolute;inset:0">${appIconSvg(0.6)}</div>`);
+await draw('android/icon.png', 512, 512, `<div style="position:absolute;inset:0">${appIconSvg()}</div>`);
 // Google asks for a 32-bit picture.
 const icon = new URL('android/icon.png', out).pathname;
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', icon, '-pix_fmt', 'rgba', `${icon}.new.png`]);
