@@ -4,7 +4,6 @@
 // command line renderer (through window.flyby) and the web app.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { resolveLook } from './looks.js';
@@ -15,6 +14,7 @@ import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp,
 import { flown } from './timeline.js';
 import { createFollowCamera } from './follow.js';
 import { createHud, FONTS } from './hud.js';
+import { createSmoothPasses } from './smooth.js';
 import { buildMarker, orientMarker } from './markers.js';
 
 let state = null;
@@ -58,7 +58,7 @@ function arcMaterial(look) {
         // Bright comet tail behind the head while flying, then a calm trail.
         float tail = smoothstep(uHead - 0.45, uHead, vU);
         float k = mix(uDim, 1.6, tail * uActive);
-        vec3 c = mix(uA, uB, pow(vU, 1.5) * 0.6 + tail * 0.4 * uActive);
+        vec3 c = mix(uA, uB, pow(clamp(vU, 0.0, 1.0), 1.5) * 0.6 + tail * 0.4 * uActive);
         #ifdef LIGHT
           gl_FragColor = vec4(c, clamp(k * 2.6, 0.0, 1.0));
         #else
@@ -116,11 +116,13 @@ function flightShot(f, aspect) {
   return { lat: mid.lat, lon: mid.lon, dist };
 }
 
-// Make sure the fonts used on the canvas are loaded before drawing.
-export async function loadFonts() {
+// Make sure the fonts used on the canvas are loaded before drawing. The text
+// decides which files are needed: letters like Ł and ş are in their own.
+export async function loadFonts(text = '') {
+  const sample = `A${text}`;
   await Promise.all(
-    ['700', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.display}`))
-      .concat(['400', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.body}`))),
+    ['700', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.display}`, sample))
+      .concat(['400', '500'].map((w) => document.fonts.load(`${w} 20px ${FONTS.body}`, sample))),
   );
 }
 
@@ -149,7 +151,7 @@ async function build(config, container) {
   const aspect = width / height;
   const pixelScale = height / 1080;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
   renderer.setClearColor(new THREE.Color(look.background), 1);
@@ -241,21 +243,20 @@ async function build(config, container) {
 
   const follow = timeline.camera === 'follow' && flights.length ? createFollowCamera({ flights, timeline, opening, closing, aspect }) : null;
 
+  const smooth = createSmoothPasses(camera, width, height);
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(1);
   composer.setSize(width, height);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(smooth.pass(scene));
   if (look.bloom) composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), look.bloom.strength, look.bloom.radius, look.bloom.threshold));
-  const markerPass = new RenderPass(markerScene, camera);
-  markerPass.clear = false;
-  composer.addPass(markerPass);
+  composer.addPass(smooth.pass(markerScene, true));
   composer.addPass(new OutputPass());
 
-  await loadFonts();
+  await loadFonts([config.title, config.subtitle, ...config.flights.flatMap((f) => [f.fromAirport?.city, f.fromAirport?.name, f.toAirport?.city, f.toAirport?.name, f.airline])].filter(Boolean).join(''));
   const logo = await loadLogoImage(look.theme);
   const hud = createHud(hudCanvas, config, look, logo);
 
-  state = { renderer, scene, markerScene, camera, composer, globe, arcs, airportDots, shots, opening, closing, follow, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
+  state = { renderer, scene, markerScene, camera, composer, smooth, globe, arcs, airportDots, shots, opening, closing, follow, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
   hud.plan(arcs, aimCamera);
   // Draw one frame so shaders compile before timing starts.
   renderAt(0);
@@ -416,6 +417,7 @@ export function destroy() {
     });
   }
   state.composer.dispose?.();
+  state.smooth.dispose();
   state.renderer.dispose();
   state.renderer.forceContextLoss();
   state.renderer.domElement.remove();

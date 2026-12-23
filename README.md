@@ -97,8 +97,7 @@ npm run render -- --input data/sample/sample-flights.csv --stills 5,20,60
 
 Not using Flighty? Any spreadsheet works. See [docs/csv-format.md](docs/csv-format.md).
 
-See [docs/roadmap.md](docs/roadmap.md) for what's next, including a
-browser version that works on Android and iOS.
+See [docs/roadmap.md](docs/roadmap.md) for what's next.
 
 ## Project layout
 
@@ -111,8 +110,10 @@ src/
   ingest/      reading and cleaning flight logs
   scenes/      the 3D globe, routes, camera and on-screen text (runs in a browser)
   render/      command line tool: drives a headless browser and encodes the video
+web/           the interface, for the website and the phone apps
+test/          automatic tests
 assets/        Earth imagery and brand files
-docs/          notes
+docs/          how it is built, the file format, the roadmap
 scripts/       data build scripts
 output/        rendered videos (git-ignored)
 ```
@@ -122,7 +123,17 @@ output/        rendered videos (git-ignored)
 The scene is built with three.js and runs in a headless Chromium. Every frame
 is a pure function of time, so the renderer steps through the video frame by
 frame, screenshots each one and pipes it to ffmpeg. Renders are exactly
-repeatable, and the same scene can later power a live, interactive preview.
+repeatable. The website and the phone apps play the same scene live and record
+it with the device's own video encoder.
+
+More in [docs/architecture.md](docs/architecture.md).
+
+## Tests
+
+```bash
+npm test             # the rules, in about a second
+npm run test:app     # uses the app in Chrome's and Safari's engines
+```
 
 ## Credits
 

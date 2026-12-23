@@ -85,6 +85,12 @@ function findAirport(airports, code) {
   return iata ? [iata, airports[iata]] : [code, null];
 }
 
+// A lasting name for each flight, so the same one can be recognized on
+// another device or in a backup.
+function newId() {
+  return [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, '0')).join('');
+}
+
 // Builds one full flight from its few typed or stored facts. Returns
 // { flight } or { error }.
 export function makeFlight(rec, airports) {
@@ -96,6 +102,7 @@ export function makeFlight(rec, airports) {
   const al = resolveAirline(rec.airline, rec.flight);
   return {
     flight: {
+      id: rec.id || newId(),
       date: rec.date || '', // optional: the order of the list is what counts
       from,
       to,
@@ -115,7 +122,7 @@ export function makeFlight(rec, airports) {
 
 // The facts worth storing; everything else is worked out again on loading.
 export function toRecord(f) {
-  const rec = { from: f.from, to: f.to };
+  const rec = { id: f.id, from: f.from, to: f.to };
   for (const k of ['date', 'airline', 'airlineCode', 'flight', 'aircraft', 'trip']) if (f[k]) rec[k] = f[k];
   return rec;
 }
@@ -188,7 +195,7 @@ export function mergeFlights(existing, incoming) {
     const e = existing[hit];
     const at = out.indexOf(e);
     // Fill in what was missing, keep what was there.
-    if (!e.flight && f.flight) out[at] = { ...f, trip: e.trip || f.trip };
+    if (!e.flight && f.flight) out[at] = { ...f, id: e.id, trip: e.trip || f.trip };
     else if (!e.trip && f.trip) out[at] = { ...e, trip: f.trip };
     before = out[at];
   }

@@ -18,16 +18,12 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
 <header class="top">
   <div class="logo" id="logo" role="img" aria-label="Flyby"></div>
   <div class="tag">Your flights as a Reel</div>
-  <button class="daynight" id="appTheme" role="switch" aria-checked="false" aria-label="Dark mode" title="Light or dark">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2z"/></svg>
-  </button>
-  <button class="link" id="aboutBtn">About</button>
+  <button class="link" id="settingsBtn" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.300 14.600a1.500 1.500 0 0 0 .3 1.650l.05.06a1.820 1.820 0 1 1-2.570 2.570l-.06-.05a1.500 1.500 0 0 0-2.550 1.060v.170a1.820 1.820 0 0 1-3.640 0v-.09a1.500 1.500 0 0 0-2.600-1.030l-.06.05a1.820 1.820 0 1 1-2.570-2.570l.05-.06a1.500 1.500 0 0 0-1.060-2.550h-.17a1.820 1.820 0 0 1 0-3.640h.09a1.500 1.500 0 0 0 1.030-2.600l-.05-.06a1.820 1.820 0 1 1 2.570-2.570l.06.05a1.500 1.500 0 0 0 1.650.3h.07a1.500 1.500 0 0 0 .91-1.370v-.170a1.820 1.820 0 0 1 3.640 0v.09a1.500 1.500 0 0 0 2.550 1.060l.06-.05a1.820 1.820 0 1 1 2.570 2.570l-.05.06a1.500 1.500 0 0 0-.3 1.650v.07a1.500 1.500 0 0 0 1.370.91h.170a1.820 1.820 0 0 1 0 3.640h-.09a1.500 1.500 0 0 0-1.370.91z"/></svg><span>Settings</span></button>
 </header>
 
 <main class="layout">
   <section class="preview">
-    <div class="frame" id="frame">
+    <div class="fit"><div class="frame" id="frame">
       <div class="stage" id="stage"></div>
       <div class="ig" id="ig" hidden aria-hidden="true">
         <div class="ig-top"><i></i><i></i><i></i></div>
@@ -40,9 +36,10 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
         <p>Add your flights to begin</p>
       </div>
       <div class="busy" id="busy" hidden><div class="spinner"></div><span>Building the globe…</span></div>
-    </div>
+      <div class="flash" id="flash" aria-hidden="true"></div>
+    </div></div>
     <div class="transport">
-      <button class="icon" id="playBtn" aria-label="Play or pause">▶</button>
+      <button class="icon" id="playBtn" aria-label="Play or pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5.500v13l11-6.500z"/><path class="p2" d="M8 5.500v13M16 5.500v13"/></svg></button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position">
       <span class="time" id="time">0:00 / 0:00</span>
       <button class="chip" id="igBtn" aria-pressed="false" title="Show where Instagram puts its own buttons">IG view</button>
@@ -52,44 +49,46 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
 
   <aside class="panel">
     <nav class="tabs" id="tabs" role="tablist">
-      <button role="tab" data-tab="flights" class="on" aria-selected="true">Flights</button>
-      <button role="tab" data-tab="look" aria-selected="false">Look</button>
-      <button role="tab" data-tab="motion" aria-selected="false">Motion</button>
-      <button role="tab" data-tab="text" aria-selected="false">Text</button>
-      <button role="tab" data-tab="size" aria-selected="false">Size</button>
+      <button role="tab" data-tab="flights" aria-selected="true" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13.2 21 4l-5.2 16-3.6-6.4z"/><path d="M12.2 13.6 21 4"/></svg>Flights</button>
+      <button role="tab" data-tab="look" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.7 5.4 3.7 8.5s-1.1 5.9-3.7 8.500c-2.6-2.6-3.7-5.4-3.7-8.500s1.1-5.9 3.7-8.500z"/></svg>Look</button>
+      <button role="tab" data-tab="motion" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.500a9 9 0 1 1 16 0"/><path d="m12 14 4-4.5"/><circle cx="12" cy="14.5" r="1.2"/></svg>Motion</button>
+      <button role="tab" data-tab="text" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg>Text</button>
+      <button role="tab" data-tab="size" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="2.5"/><path d="M10.5 17.500h3"/></svg>Size</button>
     </nav>
+    <div class="sheet" id="sheet">
+    <div class="sheet-head" id="sheetHead"><b id="sheetTitle">Flights</b><button class="link" id="sheetDone">Done</button></div>
     <div class="controls" id="controls">
 
     <section data-panel="flights">
       <form class="add" id="addForm" autocomplete="off" novalidate>
-        <p class="note" id="addNote" role="status" hidden></p>
         <div class="route">
           <div class="place"><label for="addFrom">From</label><input id="addFrom" type="text" placeholder="City or code" role="combobox" aria-expanded="false" aria-controls="places" aria-autocomplete="list" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></div>
-          <button type="button" class="swap" id="swapBtn" aria-label="Swap from and to">⇄</button>
+          <button type="button" class="swap" id="swapBtn" aria-label="Swap from and to"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.500h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></button>
           <div class="place"><label for="addTo">To</label><input id="addTo" type="text" placeholder="City or code" role="combobox" aria-expanded="false" aria-controls="places" aria-autocomplete="list" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></div>
           <div class="places" id="places" role="listbox" aria-label="Airports" hidden></div>
         </div>
         <div class="row">
-          <label>Date (optional)<input type="date" id="addDate" min="1900-01-01" max="2200-12-31"></label>
-          <label>Flight number (optional)<input type="text" id="addFlight" placeholder="EK501" maxlength="8" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+          <label>Date (optional)<input type="date" id="addDate" required aria-required="false" data-empty="Any day" min="1900-01-01" max="2200-12-31"></label>
+          <label>Flight no. (optional)<input type="text" id="addFlight" placeholder="EK501" maxlength="8" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
         </div>
         <div class="add-go">
           <button class="btn primary" id="addBtn">Add flight</button>
           <button type="button" class="btn" id="returnBtn" hidden>Add return</button>
           <button type="button" class="btn" id="cancelEdit" hidden>Cancel</button>
         </div>
+        <p class="note" id="addNote" role="status" hidden></p>
       </form>
       <p class="note" id="dataNote" role="status"></p>
       <div class="mine" id="mine" hidden>
         <div class="mine-head"><h3 id="mineCount"></h3><button class="link" id="clearBtn">Delete all</button></div>
-        <p class="note">Played from top to bottom. Tap a flight to change it. Drag it by its number, or use the arrows, to move it.</p>
+        <p class="note">Played from top to bottom. Tap a flight to change it. Drag its number, or use the arrows, to move it.</p>
         <button class="link" id="sortBtn" hidden>Sort by date</button>
         <button class="link" id="moreBtn" hidden></button>
         <ol id="mineList"></ol>
       </div>
       <label class="file">
         <input type="file" id="fileInput" accept=".csv,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel">
-        <span>Import a CSV file</span>
+        <span>Import from Flighty or a CSV file</span>
       </label>
       <details class="help">
         <summary>How do I get a CSV of my flights?</summary>
@@ -102,8 +101,8 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
         <label>Trip<select id="trip"></select></label>
       </div>
       <div class="row">
-        <label>Start date<input type="date" id="fromDate"></label>
-        <label>End date<input type="date" id="toDate"></label>
+        <label>Start date<input type="date" id="fromDate" required aria-required="false" data-empty="Any"></label>
+        <label>End date<input type="date" id="toDate" required aria-required="false" data-empty="Any"></label>
       </div>
       <label>Title<input type="text" id="title" placeholder="2026 in the air" maxlength="40"></label>
     </section>
@@ -177,8 +176,9 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
       </div>
     </section>
     </div>
+    </div>
 
-    <div class="export">
+    <div class="export" id="exportBar">
       <button class="btn primary big" id="exportBtn" disabled>Create my Reel</button>
       <div class="progress" id="progress" hidden><div class="bar"><div id="progressFill"></div></div><span id="progressText"></span><button class="link" id="stopBtn">Cancel</button></div>
       <div class="result" id="result" hidden>
@@ -190,14 +190,43 @@ try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 
   </aside>
 </main>
 
-<dialog class="about" id="about" aria-labelledby="aboutTitle">
-  <h2 id="aboutTitle">About Flyby</h2>
-  <p>Flyby turns your flight history into a video. Everything happens on your device: your flights and videos are never uploaded.</p>
-  <p><a href="privacy.html">Privacy policy</a></p>
-  <p><a href="https://github.com/rohanbaba/flyby">Source code on GitHub</a>, free to use under the MIT license.</p>
-  <h3>Thanks to</h3>
-  <p>NASA and Natural Earth for the Earth imagery and maps, and OurAirports for the airport list.</p>
-  <button class="btn primary" id="aboutClose">Close</button>
+<div class="welcome" id="welcome" hidden>
+  <div class="welcome-logo" id="welcomeLogo" role="img" aria-label="Flyby"></div>
+  <div class="welcome-text">
+    <h1>Every flight you have taken, in one film.</h1>
+    <p>Add your flights, pick a look and share it as a Reel.</p>
+    <button class="btn primary big" id="startAdd">Add my flights</button>
+    <button class="btn big" id="startImport">Import from Flighty or a file</button>
+    <button class="link" id="startSample">Look around first</button>
+    <small>No account. Your flights stay on this device.</small>
+  </div>
+</div>
+
+<dialog class="about ask" id="ask" aria-labelledby="askText">
+  <p id="askText"></p>
+  <div class="ask-go"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askYes">OK</button></div>
+</dialog>
+
+<dialog class="about settings" id="settings" aria-labelledby="settingsTitle">
+  <div class="settings-head" id="settingsHead"><h2 id="settingsTitle" tabindex="-1" autofocus>Settings</h2><button class="link" id="settingsClose">Done</button></div>
+  <div class="settings-body">
+    <section id="accountPart" hidden></section>
+    <section id="planPart" hidden></section>
+    <h3>Appearance</h3>
+    <div class="seg" id="appTheme">
+      <button data-v="auto"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/></svg>Automatic</button>
+      <button data-v="light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2.600M12 18.900v2.600M2.500 12h2.600M18.900 12h2.600M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></svg>Light</button>
+      <button data-v="dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.200A8.300 8.300 0 0 1 9.800 4 8.300 8.300 0 1 0 20 14.200z"/></svg>Dark</button>
+    </div>
+    <p class="note">Automatic follows your device. Your video has its own theme, under Look.</p>
+    <h3>About</h3>
+    <div class="rows">
+      <a href="privacy.html"><span><b>Privacy policy</b><small>Your flights and videos never leave your device</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+      <a href="https://github.com/rohanbaba/flyby"><span><b>Source code</b><small>Free to use under the MIT license</small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+      <div><span><b>Thanks to</b><small>NASA and Natural Earth for the Earth imagery and maps, and OurAirports for the airport list</small></span></div>
+    </div>
+    <p class="version" id="version"></p>
+  </div>
 </dialog>
 
 <script src="app.js"></script>
