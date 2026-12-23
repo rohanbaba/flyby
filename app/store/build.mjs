@@ -35,7 +35,7 @@ async function capture(phone) {
   const context = await browser.newContext({ viewport: phone, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   const page = await context.newPage();
   await page.goto(`${site.url}privacy.html`);
-  await page.evaluate(() => localStorage.setItem('flyby.welcomed', '1'));
+  await page.evaluate(() => localStorage.setItem('flyby.welcomed', '2'));
   await page.goto(site.url);
   await page.waitForSelector('body.loaded', { timeout: 40000 });
   await page.setInputFiles('#fileInput', new URL('../../data/sample/sample-flights.csv', import.meta.url).pathname);
