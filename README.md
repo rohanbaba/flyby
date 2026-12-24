@@ -5,10 +5,9 @@
   <img src="assets/brand/flyby-logo-light.svg" alt="Flyby" width="220">
 </picture>
 
-### Your flights. Your film.
+### See everywhere you've flown.
 
-Flyby turns your flight history into a cinematic video:<br>
-every trip you have taken, flown again over a living globe.
+Flyby turns your flight history into a video on a 3D globe.
 
 **[Make yours in the browser](https://rohanbaba.github.io/flyby/)**
 &nbsp;·&nbsp; [Looks](#thirteen-looks)

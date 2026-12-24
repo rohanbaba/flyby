@@ -10,9 +10,9 @@ import { resolveLook } from './looks.js';
 import { loadLogoImage } from './brand.js';
 import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
 import { buildOutlineGlobe, buildHologramGlobe, buildHexGlobe, buildMapGlobe, buildReliefGlobe } from './views.js';
-import { LOW, latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, clamp01 } from './geo.js';
+import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, clamp01 } from './geo.js';
 import { flown } from './timeline.js';
-import { createFollowCamera, createRouteCamera } from './camera.js';
+import { NEAREST, aim, createFollowCamera, createLens, createRouteCamera } from './camera.js';
 import { createHud, FONTS } from './hud.js';
 import { createSmoothPasses } from './smooth.js';
 import { buildMarker, orientMarker } from './markers.js';
@@ -154,11 +154,7 @@ async function build(config, container) {
   container.appendChild(hudCanvas);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(aspect < 1 ? 50 : 35, aspect, 0.01, 200);
-  // Tall formats: lift the globe into the upper part of the frame, leaving
-  // the lower part for the flight card and stats.
-  // Square formats get a smaller lift, since their text is stacked too.
-  if (aspect < 1.25) camera.setViewOffset(width, height, 0, height * 0.18 * clamp01((1.25 - aspect) / 0.69), width, height);
+  const camera = createLens(aspect, height);
 
   const size = [width, height];
   const globe = await {
@@ -223,7 +219,7 @@ async function build(config, container) {
   });
 
   // The camera: from an opening shot, over the flights, to a closing one.
-  const least = ['realistic', 'relief'].includes(look.globe) ? LOW.photo : LOW.drawn;
+  const nearest = ['realistic', 'relief', 'dots', 'hex'].includes(look.globe) ? NEAREST.coarse : NEAREST.sharp;
   const centroid = vec3ToLatLon(
     flights.reduce((acc, f) => acc.add(latLonToVec3(f.fromAirport.lat, f.fromAirport.lon)).add(latLonToVec3(f.toAirport.lat, f.toAirport.lon)), new THREE.Vector3()),
   );
@@ -232,7 +228,7 @@ async function build(config, container) {
   const opening = { lat: first.lat * 0.5 + 8, lon: first.lon - 55, dist: far + 1.6 };
   const closing = { lat: centroid.lat * 0.6, lon: centroid.lon, dist: far };
 
-  const cameraAt = (timeline.camera === 'follow' ? createFollowCamera : createRouteCamera)({ flights, timeline, opening, closing, aspect, least });
+  const cameraAt = (timeline.camera === 'follow' ? createFollowCamera : createRouteCamera)({ flights, timeline, opening, closing, aspect, nearest });
 
   const smooth = createSmoothPasses(camera, width, height);
   const composer = new EffectComposer(renderer);
@@ -256,18 +252,7 @@ async function build(config, container) {
 // Puts the 3D camera where it belongs at time t.
 function aimCamera(t) {
   const s = state;
-  const cam = s.cameraAt(t);
-  // Sit a little south of the target and look slightly above the surface,
-  // so the curve of the Earth reads as a horizon.
-  // Close shots aim right at the route; wide shots aim nearer the center.
-  const closeness = clamp01((cam.dist - 1.7) / 2.2);
-  const tilt = (s.aspect < 1 ? 14 : 18) * (0.45 + 0.55 * closeness);
-  const lookR = lerp(0.95, 0.35, closeness);
-  const a = THREE.MathUtils.degToRad(tilt);
-  s.camera.position.copy(cam.p).multiplyScalar(Math.cos(a)).addScaledVector(cam.up, -Math.sin(a)).multiplyScalar(cam.dist);
-  s.camera.up.copy(cam.up);
-  s.camera.lookAt(cam.p.clone().multiplyScalar(lookR));
-  s.camera.updateMatrixWorld(); // the labels are placed before the 3D view is drawn
+  aim(s.camera, s.cameraAt(t));
   return s.camera;
 }
 
@@ -280,7 +265,7 @@ export function renderAt(t) {
   const camDir = s.camera.position.clone().normalize();
   let active = null;
   // Lines, dots and rings are part of the globe: from closer by they would grow.
-  const height = Math.min(1, Math.max(0.25, (s.camera.position.length() - 1) / 1.1));
+  const height = Math.min(1, Math.max(0.12, (s.camera.position.length() - 1) / 1.1));
 
   s.arcs.forEach((arc, i) => {
     const seg = segs[i];
