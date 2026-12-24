@@ -10,7 +10,7 @@ src/ingest    flight rules: reading files, order, airports, search
 src/scenes    the video: globe, camera, text. renderAt(t) draws any moment
 src/render    the command line: renders with a browser and ffmpeg
 web           the interface, used by the website and both apps
-app           the iPhone and Android projects around it (Capacitor), not public yet
+app           the iPhone and Android projects around it (Capacitor), in the app branch
 data, assets  airports, maps and the logo
 test          automatic tests
 ```
@@ -44,10 +44,12 @@ test          automatic tests
 | `preview.js` | builds and plays the live preview |
 | `recorder.js` | frames in, MP4 out. Knows nothing about flights |
 | `export.js` | the Create, Save and Share buttons |
+| `ring.js` | the ring of light while a video is made |
 | `settings.js`, `theme.js` | the Settings screen, light and dark |
 | `plan.js` | what is free and what is paid (today: all free) |
 | `motion.js` | movement shared by everything on screen |
 | `sheet.js`, `dialog.js`, `welcome.js` | phone panels, questions, first screen |
+| `tour.js`, `flyover.js` | the guided tour, the plane behind the logo |
 
 ## Movement
 
