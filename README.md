@@ -1,148 +1,131 @@
-# Flyby
+<div align="center">
 
-Turn your flight history into a cinematic video of your travels.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/flyby-logo-dark.svg">
+  <img src="assets/brand/flyby-logo-light.svg" alt="Flyby" width="220">
+</picture>
 
-Flyby reads your flight log (Flighty's CSV export, or a simple spreadsheet),
-lets you pick a year, a date range or a trip, and renders a video: a 3D globe,
-glowing routes drawing themselves flight by flight, a camera that follows each
-journey, and a closing summary of how far you went.
+### Your flights. Your film.
 
-## Try it in your browser
+Flyby turns your flight history into a cinematic video:<br>
+every trip you have taken, flown again over a living globe.
 
-**https://rohanbaba.github.io/flyby/** works on desktop, Android and iPhone.
-Type in your flights (or import a CSV), pick a style, preview it live, then tap
-*Create video*. The video is made on your device; your data is never uploaded.
+**[Make yours in the browser](https://rohanbaba.github.io/flyby/)**
+&nbsp;·&nbsp; [Looks](#thirteen-looks)
+&nbsp;·&nbsp; [Command line](docs/command-line.md)
+&nbsp;·&nbsp; [How it works](#how-it-works)
 
-Adding flights by hand is quick: type a city or airport code, and the next
-flight starts where the last one landed. Dates are optional: drag flights up
-and down until they are in the order you flew. Your flights are saved
-on your device only (see the [privacy policy](https://rohanbaba.github.io/flyby/privacy.html)),
-and the Size tab has smaller video files for sharing.
+<img src="docs/images/film.webp" alt="A Flyby video: a plane draws a glowing route from Mumbai to Dubai and on to London over a turning Earth" width="840">
 
-## Looks
+</div>
 
-| Look | Kind | What you see |
-|---|---|---|
-| `earth` | Satellite | Day & night: sunlit side, city lights, clouds |
-| `clear` | Satellite | Day & night, no clouds: sunlit side and city lights, clear sky |
-| `daylight` | Satellite | Daylight: sun everywhere, with clouds |
-| `sunny` | Satellite | Daylight, no clouds: sun everywhere, clear sky |
-| `night` | Satellite | City lights: the whole earth at night |
-| `terrain` | Terrain | Terrain: atlas colors with mountains |
-| `relief` | Terrain | Relief: mountains carved in stone |
-| `neon` | Digital | Dots: land as glowing dots |
-| `outline` | Digital | Outline: coasts and borders in light |
-| `hologram` | Digital | Hologram: see-through globe with scan lines |
-| `hex` | Digital | Hex tiles: land built from hexagons |
-| `blueprint` | Digital | Blueprint: technical drawing with a grid |
-| `map` | Digital | Country map: every country in its own color |
+## Why Flyby
 
-Every look comes with its own colors. To change them, pick a preset with
-`--color`: `cyan`, `gold`, `aurora`, `sunset`, `mono`, `blue`, `violet`,
-`crimson` or `lime`. Change single colors with `--custom`, alone or on top of a
-preset, for example `--custom route=ff0055,plane=ffffff`. The parts are `route`,
-`routeEnd`, `plane`, `text`, `land`, `sea`, `glow` and `background`. Satellite
-and terrain pictures keep their real land and sea.
+- **Made on your device.** No account, no server, no tracking. Your flights
+  are never uploaded. [Privacy policy](https://rohanbaba.github.io/flyby/privacy.html)
+- **Ready to post.** Reels and Stories, feed posts, squares and YouTube. In
+  Reels, the words stay clear of Instagram's own buttons.
+- **Fast to fill.** Type a city, and the next flight starts where the last one
+  landed. Or import your [Flighty](https://flighty.com) export or any
+  [spreadsheet](docs/csv-format.md). Dates are optional.
+- **Yours to direct.** Thirteen looks, your own colors, the speed, the camera,
+  and every word on screen can be changed or hidden.
+- **Free and open source.**
 
-Every look comes in two themes: `--theme dark` (default) or `--theme light`.
+## How to make one
 
-Pick what flies along each route with `--marker`: `plane` (default), `dot`,
-`rocket`, `paper` (paper plane), `bird` or `hero` (a caped flying hero).
+1. Open **[rohanbaba.github.io/flyby](https://rohanbaba.github.io/flyby/)** on a phone or a computer.
+2. Add your flights.
+3. Pick a look and watch it change live.
+4. Tap **Create my Reel**, then save or share it.
 
-Set the motion with `--speed` (`0.5` is half as fast, `2` twice as fast) and
-`--camera`: `route` (default) frames each route, then the plane flies it;
-`follow` travels with the plane, with no pause between flights.
+<div align="center">
+<img src="docs/images/app.webp" alt="Four screens of Flyby on a phone: the welcome screen, adding flights, choosing a look, and a ring of light closing around the video while it is made" width="840">
+</div>
 
-Choose what appears on screen with `--show` and `--hide` (brand, title,
-counter, codes, date, distance, airline, flightNumber, progress, labels,
-stats, summary, safeArea), `--names city|airport|code`, `--units km|mi`,
-`--airline name|code` (IndiGo 6E5099 or 6E5099) and `--brand logo|text` (the
-Flyby logo or the name in letters). For example
-`--show date --hide airline --names code`.
+The iPhone and Android apps are being tested and are not in the stores yet.
+Their code is in the [`app` branch](https://github.com/rohanbaba/flyby/tree/app).
 
-## Command line quick start
+## Thirteen looks
 
-Needs Node.js 20+ and ffmpeg.
+Real satellite imagery, painted terrain, or a globe drawn in light. Each one
+comes in dark and light, with its own colors or yours.
+
+<div align="center">
+<img src="docs/images/looks.webp" alt="The same flight in all thirteen looks: five satellite, two terrain and six digital" width="840">
+</div>
+
+## Command line
+
+Renders the same film on your computer, at any size. Needs
+[Node.js](https://nodejs.org) 20 or newer and [ffmpeg](https://ffmpeg.org).
 
 ```bash
+git clone https://github.com/rohanbaba/flyby.git
+cd flyby
 npm install
-npx playwright install chromium     # one time, for the headless browser
-
-# Render the sample data
-npm run render -- --input data/sample/sample-flights.csv
-
-# Your own flights for 2026, realistic Earth, vertical for stories
-npm run render -- --input data/private/flighty.csv --year 2026 --look earth --format reel
+npx playwright install chromium
+npm run render -- --input data/sample/sample-flights.csv --look earth
 ```
 
-Sizes: `--format wide` (16:9, default), `reel` (9:16 for Reels, Stories,
-TikTok, Shorts), `feed` (4:5 Instagram feed), `square` (1:1), any ratio such
-as `21:9`, or an exact size with `--size 1080x1920`. Reels keep their text
-clear of Instagram's own buttons; use `--hide safeArea` to use the full height.
-
-Videos are written to `output/`. Run `npm run render -- --help` for every option.
-
-To check the look quickly without rendering a whole video, render a few frames:
+The video lands in `output/`. For your own flights, put the file in
+`data/private/`, which git ignores, so your travel history stays out of the repo:
 
 ```bash
-npm run render -- --input data/sample/sample-flights.csv --stills 5,20,60
+npm run render -- --input data/private/flights.csv --year 2026 --look earth --format reel
 ```
 
-## Your data
-
-1. In the Flighty app, open Settings and export your flights as CSV.
-2. Save the file to `data/private/` (this folder is git-ignored, so your
-   travel history never ends up in the repo).
-3. Render with `--input data/private/<your file>.csv`.
-
-Not using Flighty? Any spreadsheet works. See [docs/csv-format.md](docs/csv-format.md).
-
-See [docs/roadmap.md](docs/roadmap.md) for what's next.
-
-## Project layout
-
-```
-data/
-  private/     your real exports (git-ignored)
-  sample/      fake sample data
-  generated/   airport coordinates and land map (rebuild: npm run build:data)
-src/
-  ingest/      reading and cleaning flight logs
-  scenes/      the 3D globe, routes, camera and on-screen text (runs in a browser)
-  render/      command line tool: drives a headless browser and encodes the video
-web/           the interface, for the website and the phone apps
-test/          automatic tests
-assets/        Earth imagery and brand files
-docs/          how it is built, the file format, the roadmap
-scripts/       data build scripts
-output/        rendered videos (git-ignored)
-```
+All options are in [docs/command-line.md](docs/command-line.md).
 
 ## How it works
 
-The scene is built with three.js and runs in a headless Chromium. Every frame
-is a pure function of time, so the renderer steps through the video frame by
-frame, screenshots each one and pipes it to ffmpeg. Renders are exactly
-repeatable. The website and the phone apps play the same scene live and record
-it with the device's own video encoder.
+```mermaid
+flowchart LR
+  A[Your flights] --> B[Read, check, put in order]
+  B --> C["The scene: renderAt(t)"]
+  C --> D[Live preview]
+  C --> E["Video encoder on your device"]
+  C --> F["Command line: ffmpeg"]
+```
 
-More in [docs/architecture.md](docs/architecture.md).
+The globe is built with [three.js](https://threejs.org). Every frame depends
+only on its time, so the preview and the finished video always match. The
+website and the apps record it with the device's own video encoder. The command
+line steps through it in a headless browser and hands each frame to ffmpeg.
 
-## Tests
+| Folder | What is inside |
+|---|---|
+| `src/ingest` | reading flights, order, airports, search |
+| `src/scenes` | the film: globe, routes, camera, words |
+| `src/render` | the command line |
+| `web` | the interface of the website and the apps |
+| `test` | automatic tests |
+| `scripts` | rebuild the airports, maps, logos and these pictures |
+
+More in [docs/architecture.md](docs/architecture.md), and what comes next in
+[docs/roadmap.md](docs/roadmap.md).
+
+## Working on it
 
 ```bash
+npm run serve:web    # build the website and run it on your computer
 npm test             # the rules, in about a second
 npm run test:app     # uses the app in Chrome's and Safari's engines
 ```
 
+The browser tests need `npx playwright install chromium webkit` once. Found a
+bug or have an idea? [Open an issue](https://github.com/rohanbaba/flyby/issues).
+Please leave personal flight details out of it, because issues are public.
+
 ## Credits
 
-- Earth imagery: NASA Blue Marble and Black Marble (public domain).
-- Airport data: [OurAirports](https://ourairports.com/data/) (public domain).
-- Terrain and relief imagery: [Natural Earth](https://www.naturalearthdata.com/) (public domain).
-- Coastlines and countries: [Natural Earth](https://www.naturalearthdata.com/) via world-atlas (public domain).
-- Fonts: Inter and Space Grotesk (SIL Open Font License).
+Earth imagery by NASA (Blue Marble and Black Marble). Terrain, coastlines and
+countries by [Natural Earth](https://www.naturalearthdata.com/), via world-atlas.
+Airports by [OurAirports](https://ourairports.com/data/). All public domain.
+Set in Inter and Space Grotesk (SIL Open Font License).
+
+Flyby is not connected to Flighty, Instagram or any airline.
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -14,6 +14,7 @@
     "brand": "node scripts/build-brand.mjs && npm run build:web",
     "test": "node --test \"test/*.test.js\"",
     "test:app": "npm run build:web && node --test \"test/browser/*.test.js\"",
+    "build:readme": "npm run build:web && node scripts/build-readme.mjs",
     "build:thumbs": "node scripts/build-thumbs.mjs"
   },
   "engines": {
