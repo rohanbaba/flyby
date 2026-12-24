@@ -24,7 +24,7 @@ public class VideoSaver extends Plugin {
     public void save(PluginCall call) {
         String path = call.getString("path");
         File file = path == null ? null : new File(String.valueOf(Uri.parse(path).getPath()));
-        if (file == null || !file.isFile()) {
+        if (file == null || !file.isFile() || file.length() == 0) {
             call.reject("The video file is missing.");
             return;
         }
@@ -41,7 +41,9 @@ public class VideoSaver extends Plugin {
             try (InputStream in = new FileInputStream(file); OutputStream out = resolver.openOutputStream(item)) {
                 if (out == null) throw new IOException("no output");
                 byte[] buffer = new byte[256 * 1024];
-                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                long copied = 0;
+                for (int n; (n = in.read(buffer)) > 0; copied += n) out.write(buffer, 0, n);
+                if (copied != file.length()) throw new IOException("incomplete copy");
             }
             ContentValues done = new ContentValues();
             done.put(MediaStore.Video.Media.IS_PENDING, 0);

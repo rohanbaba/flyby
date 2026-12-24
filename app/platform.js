@@ -74,8 +74,16 @@ const base64 = (blob) => new Promise((resolve, reject) => {
 // Native code needs a real file. It is written in pieces to keep memory low,
 // into the cache folder, where only the latest video is kept.
 let written = null;
-async function toFile(blob, name) {
-  if (written?.blob === blob) return written.uri;
+let writing = Promise.resolve();
+// One at a time: Save and Share, tapped together, want the same file.
+const toFile = (blob, name) => (writing = writing.catch(() => {}).then(() => writeOut(blob, name)));
+
+// Phones clear the cache folder when they run out of space, so the file is
+// checked every time.
+const whole = (uri, blob) => Filesystem.stat({ path: uri }).then((f) => f.size === blob.size, () => false);
+
+async function writeOut(blob, name) {
+  if (written?.blob === blob && await whole(written.uri, blob)) return written.uri;
   written = null;
   const dir = { directory: Directory.Cache };
   await Filesystem.rmdir({ ...dir, path: FOLDER, recursive: true }).catch(() => {});
@@ -86,6 +94,7 @@ async function toFile(blob, name) {
     else await Filesystem.appendFile({ ...dir, path, data });
   }
   const { uri } = await Filesystem.getUri({ ...dir, path });
+  if (!(await whole(uri, blob))) throw new Error('Could not write the video. Is the phone out of space?');
   written = { blob, uri };
   return uri;
 }
