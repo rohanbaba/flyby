@@ -69,7 +69,8 @@ export function setupSettings({ tour }) {
     chooseTheme(b.dataset.v, b, show);
   });
   $('settingsBtn').addEventListener('click', () => {
-    animate($('settingsBtn').querySelector('svg'), [{ transform: 'rotate(0)' }, { transform: 'rotate(240deg)' }], { duration: 900, easing: GLIDE });
+    // Five teeth on, so it ends looking the way it started.
+    animate($('settingsBtn').querySelector('svg'), [{ transform: 'rotate(0)' }, { transform: 'rotate(225deg)' }], { duration: 900, easing: GLIDE });
     show();
     box.showModal();
   });
