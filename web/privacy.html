@@ -11,18 +11,10 @@
 try { const t = localStorage.getItem('flyby.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
 </script>
 <link rel="stylesheet" href="style.css">
-<style>
-.doc { max-width: 640px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 20px 60px; }
-.doc h1 { font: 700 30px/1.2 Grotesk, sans-serif; margin: 20px 0 4px; }
-.doc h2 { font-size: 17px; font-weight: 500; margin: 28px 0 6px; }
-.doc p, .doc li { color: var(--text); }
-.doc a { color: var(--accent); }
-.doc .date { color: var(--dim); font-size: 13px; margin: 0; }
-</style>
 </head>
-<body>
+<body class="page">
 <main class="doc">
-<a href="index.html">Back to Flyby</a>
+<a class="back" href="index.html">Back to Flyby</a>
 <h1>Privacy policy</h1>
 <p class="date">For the Flyby website and the Flyby app. Last updated December 22, 2026.</p>
 <p><b>In short: your flights and videos stay on your device. We never see them.</b></p>

@@ -184,11 +184,40 @@ const NOISE_GLSL = /* glsl */ `
   float fbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }
 `;
 
+// The swirls of the clouds never change, only the detail in them drifts. They
+// are the heavy part (three quarters of the work), so they are drawn once,
+// onto the inside of a cube, and looked up from then on.
+function bakeSwirls(renderer) {
+  const target = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const scene = new THREE.Scene();
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 96, 96),
+    new THREE.ShaderMaterial({
+      vertexShader: 'varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `${NOISE_GLSL}
+        varying vec3 vPos;
+        void main() {
+          vec3 p = normalize(vPos);
+          // Stretch along latitude so clouds form bands, then warp for swirls.
+          vec3 q = vec3(p.x * 2.6, p.y * 4.5, p.z * 2.6);
+          gl_FragColor = vec4(fbm(q + 3.1), fbm(q + 7.4), fbm(q + 1.7), 1.0);
+        }`,
+      side: THREE.BackSide,
+      toneMapped: false,
+    }),
+  );
+  scene.add(ball);
+  new THREE.CubeCamera(0.1, 2, target).update(renderer, scene);
+  ball.geometry.dispose();
+  ball.material.dispose();
+  return target;
+}
+
 // Imagery is public domain: NASA Blue Marble for daytime, NASA Black Marble
 // for city lights, Natural Earth for terrain. Clouds and stars are generated.
 // look.sun: 'side' (part day, part night), 'full' (all daylight) or 'none'
 // (all night, city lights only). look.clouds: true or false.
-export async function buildRealisticGlobe(look, assetBase, pixelScale) {
+export async function buildRealisticGlobe(look, assetBase, pixelScale, renderer) {
   const full = look.sun === 'full';
   // Full daylight never shows the night side, so skip that download.
   const [day, night] = await Promise.all([
@@ -219,6 +248,8 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
           return smoothstep(1.05, 1.6, d.b / (max(d.r, d.g) + 0.002));
         }
         void main() {
+          // From close by the sun's glint would be a grey patch over the whole sea.
+          float glint = smoothstep(0.55, 1.2, length(cameraPosition) - 1.0);
           vec3 n = normalize(vNormal);
           #ifdef FULL_DAY
             // Even daylight: bright all over, a little softer at the edge.
@@ -227,7 +258,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
             #ifndef MAP
               c = pow(c, vec3(0.8)) * 1.18;
               float sea = waterAt(vUv);
-              c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(uSun + vView)), 0.0), 60.0) * sea * 0.16;
+              c += vec3(1.0, 0.95, 0.85) * pow(max(dot(n, normalize(uSun + vView)), 0.0), 60.0) * sea * 0.16 * glint;
             #endif
             c *= 0.62 + 0.38 * smoothstep(0.0, 0.75, max(dot(n, uSun), 0.0));
             gl_FragColor = vec4(c + uAtmo * pow(1.0 - face, 2.5) * 0.7, 1.0);
@@ -252,7 +283,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
           // Sun glint on oceans.
           float water = waterAt(vUv);
           vec3 h = normalize(uSun + vView);
-          col += vec3(1.0, 0.92, 0.8) * pow(max(dot(n, h), 0.0), 90.0) * water * 0.28 * dayMix;
+          col += vec3(1.0, 0.92, 0.8) * pow(max(dot(n, h), 0.0), 90.0) * water * 0.28 * dayMix * glint;
           // Atmospheric haze toward the edge on the lit side.
           float rim = pow(1.0 - clamp(dot(n, vView), 0.0, 1.0), 2.5);
           col += uAtmo * rim * (0.15 + 0.6 * dayMix);
@@ -262,7 +293,8 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
   );
   group.add(earth);
 
-  const cloudUniforms = { uSun: sun, uTime: { value: 0 } };
+  const swirls = look.clouds ? bakeSwirls(renderer) : null;
+  const cloudUniforms = { uSun: sun, uTime: { value: 0 }, uNear: { value: 0 }, uSwirls: { value: swirls?.texture } };
   const cloudMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1.006, 160, 160),
     new THREE.ShaderMaterial({
@@ -273,14 +305,16 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
         void main() { vPos = position; vNormal = normalize(mat3(modelMatrix) * normal);
           gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`,
       fragmentShader: NOISE_GLSL + /* glsl */ `
-        uniform vec3 uSun; uniform float uTime; varying vec3 vPos; varying vec3 vNormal;
+        uniform vec3 uSun; uniform float uTime, uNear; uniform samplerCube uSwirls; varying vec3 vPos; varying vec3 vNormal;
         void main() {
           vec3 p = normalize(vPos);
-          // Stretch along latitude so clouds form bands, then warp for swirls.
           vec3 q = vec3(p.x * 2.6, p.y * 4.5, p.z * 2.6);
-          vec3 warp = vec3(fbm(q + 3.1), fbm(q + 7.4), fbm(q + 1.7));
+          vec3 warp = textureCube(uSwirls, p).rgb;
           float c = fbm(q * 1.4 + warp * 1.6 + uTime * 0.01);
-          float cover = smoothstep(0.52, 0.78, c) * 0.85;
+          // From close by, one cloud would be a grey haze over everything: there it
+          // breaks up into small ones.
+          if (uNear > 0.0) c += uNear * (fbm(q * 11.0 + warp * 3.0) - 0.56) * 0.75;
+          float cover = smoothstep(0.52, 0.78, c) * (0.85 - 0.25 * uNear);
           float l = smoothstep(-0.15, 0.35, dot(normalize(vNormal), uSun));
           #ifdef FULL_DAY
             l = max(l, 0.75);
@@ -297,6 +331,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
 
   return {
     group,
+    dispose: () => swirls?.dispose(),
     // Keep the sun at a fixed angle to the camera so the frame always shows
     // a lit side and a sliver of night with city lights.
     update(t, camera) {
@@ -307,6 +342,7 @@ export async function buildRealisticGlobe(look, assetBase, pixelScale) {
       sun.value.copy(c.multiplyScalar(front).add(side.multiplyScalar(-1)).add(new THREE.Vector3(0, 0.2, 0)).normalize());
       cloudMesh.rotation.y = t * 0.004;
       cloudUniforms.uTime.value = t;
+      cloudUniforms.uNear.value = Math.min(1, Math.max(0, (1.05 - (camera.position.length() - 1)) / 0.45));
     },
   };
 }

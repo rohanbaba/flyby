@@ -1,6 +1,6 @@
 {
   "_note": "Friendly city names for airports whose official municipality is a suburb. Add more as needed.",
-  "GOI": "Goa", "GOX": "Goa", "ATH": "Athens", "NRT": "Tokyo", "HND": "Tokyo", "IAD": "Washington", "DCA": "Washington",
+  "KBP": "Kyiv", "GOI": "Goa", "GOX": "Goa", "ATH": "Athens", "NRT": "Tokyo", "HND": "Tokyo", "IAD": "Washington", "DCA": "Washington",
   "MXP": "Milan", "LIN": "Milan", "BGY": "Milan", "TPE": "Taipei", "KUL": "Kuala Lumpur", "FRA": "Frankfurt", "STN": "London",
   "LTN": "London", "LCY": "London", "DFW": "Dallas", "DAL": "Dallas", "EWR": "Newark", "ICN": "Seoul", "GMP": "Seoul",
   "BER": "Berlin", "VIE": "Vienna", "CPH": "Copenhagen", "OSL": "Oslo", "ARN": "Stockholm", "HEL": "Helsinki", "DUB": "Dublin",

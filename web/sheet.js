@@ -80,6 +80,13 @@ export function setupSheet({ onChange = () => {}, onTab = () => {} } = {}) {
     if (PHONE.matches && open && b.dataset.tab === body.dataset.tab) close();
     else show(b.dataset.tab);
   });
+  tabs.addEventListener('keydown', (e) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const at = buttons.indexOf(document.activeElement);
+    if (!by || at < 0) return;
+    e.preventDefault();
+    buttons[(at + by + buttons.length) % buttons.length].focus();
+  });
   $('sheetDone').addEventListener('click', close);
   // Keeps the keyboard until the tap is done: closing it first would move the
   // button out from under the finger.

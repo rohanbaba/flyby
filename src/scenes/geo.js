@@ -46,6 +46,16 @@ export function arcPoints(fromLL, toLL, segments = 160) {
   return { points: pts, angle, height };
 }
 
+// Short flights are seen from closer by, or they would be a dot on the globe.
+// dist is the camera's distance from the middle of the Earth, for long flights.
+// least: how much of the height is left for the shortest. Satellite pictures get
+// soft from too close by, drawn maps don't.
+export const LOW = { photo: 0.48, drawn: 0.34 };
+export function closer(dist, angle, least = LOW.photo) {
+  const u = Math.min(1, Math.max(0, (angle - 0.05) / 0.5));
+  return 1 + (dist - 1) * (least + (1 - least) * u * u * (3 - 2 * u));
+}
+
 // Midpoint of the route on the surface (used to aim the camera).
 export function routeMidpoint(fromLL, toLL) {
   const a = latLonToVec3(fromLL.lat, fromLL.lon);
@@ -64,9 +74,3 @@ export const clamp01 = (x) => Math.min(1, Math.max(0, x));
 // Progress of t through [a, b], clamped to 0..1.
 export const span = (t, a, b) => clamp01((t - a) / (b - a));
 export const lerp = (a, b, t) => a + (b - a) * t;
-
-// Shortest way around for longitude interpolation.
-export function lerpLon(a, b, t) {
-  let d = ((b - a + 540) % 360) - 180;
-  return a + d * t;
-}

@@ -87,3 +87,26 @@ export function checkMark() {
   t.innerHTML = '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="m5 12.500 4.600 4.600L19 7.500"/></svg>';
   return t.content.firstChild;
 }
+
+// The "Size" picture: a phone turns into a wide screen with a play button, and
+// back. Its sides move while the line keeps its width, as a real shape would.
+let shifting = 0;
+export function shapeShift(svg) {
+  if (calm()) return;
+  const rect = svg.querySelector('rect');
+  const TALL = [7, 3.5, 10, 17, 2.5];
+  const WIDE = [2.5, 6.25, 19, 11.5, 3];
+  const id = ++shifting;
+  const start = performance.now();
+  const smooth = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * u * (u * (6 * u - 15) + 10); };
+  const frame = (now) => {
+    if (id !== shifting) return;
+    const t = now - start;
+    const k = smooth(t / 380) - smooth((t - 780) / 380);
+    ['x', 'y', 'width', 'height', 'rx'].forEach((a, i) => rect.setAttribute(a, TALL[i] + (WIDE[i] - TALL[i]) * k));
+    svg.querySelector('.bar').style.opacity = Math.max(0, 1 - 3 * k);
+    svg.querySelector('.play').style.opacity = Math.max(0, 3 * k - 2);
+    if (t < 1200) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}

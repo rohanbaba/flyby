@@ -15,6 +15,14 @@ const el = (tag, className, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
+const icon = (d) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  svg.firstChild.setAttribute('d', d);
+  return svg;
+};
 const niceDate = (ymd) => ymd && new Date(`${ymd}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const placeName = (code, a) => `${a.city || a.name} (${code})`;
 
@@ -68,13 +76,14 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
       row.addEventListener('click', () => choose(i));
       return row;
     }));
-    if (none) list.append(el('p', 'note', 'No airport found. Try the city or the 3-letter code.'));
+    if (hits[0]?.guess) list.prepend(el('p', 'note', 'Did you mean:'));
+    if (none) list.append(el('p', 'note', 'No airport found. Try a bigger city nearby, or the 3-letter code.'));
     list.hidden = !hits.length && !none;
     mark();
   }
 
   function mark() {
-    [...list.children].forEach((row, i) => row.setAttribute('aria-selected', i === active));
+    list.querySelectorAll('button').forEach((row, i) => row.setAttribute('aria-selected', i === active));
     for (const input of [from, to]) {
       const on = input === open && !list.hidden;
       input.setAttribute('aria-expanded', on);
@@ -112,6 +121,7 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
     input.addEventListener('input', () => {
       picked.set(input, '');
       input.classList.remove('bad');
+      if ($('addNote').classList.contains('err')) note('');
       suggest(input);
     });
     input.addEventListener('keydown', (e) => {
@@ -131,7 +141,7 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
     input.addEventListener('blur', () => {
       if (!picked.get(input) && input.value.trim()) {
         const best = searchAirports(airports(), input.value, 1)[0];
-        if (best) setPlace(input, best.code);
+        if (best && !best.guess) setPlace(input, best.code);
       }
       if (open === input) close();
     });
@@ -167,6 +177,9 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
   function showForm() {
     $('addBtn').textContent = editing ? 'Save changes' : 'Add flight';
     $('cancelEdit').hidden = !editing;
+    $('addForm').classList.toggle('changing', !!editing);
+    $('editing').hidden = !editing;
+    if (editing) $('editing').textContent = `Changing flight ${flights().indexOf(editing) + 1}: ${city(editing, 'from')} to ${city(editing, 'to')}`;
     $('returnBtn').hidden = !!editing || !last;
   }
 
@@ -180,12 +193,11 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
       return null;
     }
     // A changed flight keeps its place, unless it got another date.
-    const moves = !replacing || (made.flight.date && made.flight.date !== replacing.date);
+    const moves = !replacing || !flights().includes(replacing) || (made.flight.date && made.flight.date !== replacing.date);
     const all = moves
       ? placeFlight(flights().filter((f) => f !== replacing), made.flight, latest)
       : flights().map((f) => (f === replacing ? made.flight : f));
     if (!replacing || latest === replacing) latest = made.flight;
-    undo = null;
     change(all, { show: made.flight });
     return made.flight;
   }
@@ -208,10 +220,10 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
     for (const input of [from, to]) {
       if (picked.get(input)) continue;
       const best = input.value.trim() && searchAirports(airports(), input.value, 1)[0];
-      if (best) setPlace(input, best.code);
+      if (best && !best.guess) setPlace(input, best.code);
       else {
         input.classList.add('bad');
-        note(input.value.trim() ? `No airport found for "${input.value.trim()}".` : input === from ? 'Where did you fly from?' : 'Where did you fly to?', true);
+        note(best ? `No airport found for "${input.value.trim()}". Did you mean ${best.airport.city}?` : input.value.trim() ? `No airport found for "${input.value.trim()}".` : input === from ? 'Where did you fly from?' : 'Where did you fly to?', true);
         input.focus();
         return;
       }
@@ -287,14 +299,16 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
     const before = flights();
     if (editing && gone.includes(editing)) stopEditing();
     if (gone.includes(last)) last = null;
-    change(before.filter((f) => !gone.includes(f)));
-    undo = before;
+    const left = before.filter((f) => !gone.includes(f));
+    change(left, { forget: !left.length });
+    undo = { list: before, from: flights() };
     showForm();
     note(text, false, { label: 'Undo', run: () => {
-      if (undo) change(undo);
-      undo = null;
+      if (undo) change(undo.list);
       note('');
     } });
+    // The button that was used is gone: the keyboard goes on from Undo.
+    $('addNote').querySelector('button').focus({ preventScroll: true });
   }
   $('clearBtn').addEventListener('click', () => {
     const n = flights().length;
@@ -319,6 +333,12 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
   }
 
   function render(all) {
+    // Undo belongs to the list it was offered for: after an import, say, it
+    // would take the new flights away again.
+    if (undo && undo.from !== all) {
+      undo = null;
+      note('');
+    }
     $('mine').hidden = !all.length;
     $('mineCount').textContent = `${all.length} ${all.length === 1 ? 'flight' : 'flights'}`;
     $('sortBtn').hidden = inDateOrder(all);
@@ -335,24 +355,25 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
       li.flight = f;
       const grip = el('span', 'grip', String(i + 1));
       grip.title = 'Drag to move';
-      grip.addEventListener('pointerdown', (e) => drag(e, li));
+      li.addEventListener('pointerdown', (e) => hold(e, li, grip));
       const main = el('button', 'flight');
       main.type = 'button';
       main.setAttribute('aria-label', `Change flight ${i + 1}, ${name}`);
       main.append(el('b', '', `${city(f, 'from')} → ${city(f, 'to')}`), el('span', '', [`${f.from} → ${f.to}`, niceDate(f.date), f.flight].filter(Boolean).join('  ·  ')));
       main.addEventListener('click', () => edit(f));
       const button = (className, sign, label, run) => {
-        const b = el('button', className, sign);
+        const b = el('button', className);
         b.type = 'button';
+        b.append(icon(sign));
         b.setAttribute('aria-label', `${label} ${name}`);
         b.addEventListener('click', run);
         return b;
       };
-      const up = button('x up', '↑', 'Move up', () => step(f, -1, 'up'));
-      const down = button('x down', '↓', 'Move down', () => step(f, 1, 'down'));
+      const up = button('x up', 'm6 14 6-6 6 6', 'Move up', () => step(f, -1, 'up'));
+      const down = button('x down', 'm6 10 6 6 6-6', 'Move down', () => step(f, 1, 'down'));
       up.disabled = i === 0;
       down.disabled = i === all.length - 1;
-      li.append(grip, main, up, down, button('x', '×', 'Delete', () => remove([f], `Deleted ${name}.`)));
+      li.append(grip, main, up, down, button('x', 'm7 7 10 10M17 7 7 17', 'Delete', () => remove([f], `Deleted ${name}.`)));
       return li;
     }));
     // Rows glide to their new places, and new ones light up for a moment.
@@ -392,65 +413,122 @@ export function setupFlights({ airports, flights, change, haptic = () => {} }) {
     li.scrollIntoView({ block: 'nearest' });
   }
 
-  // Dragging by the number. The row moves through the list as the finger
-  // does, and the page scrolls along near its edges.
-  function drag(e, li) {
-    if (e.button) return;
+  // A flight is moved by holding it anywhere, or at once by its number. With a
+  // mouse, simply dragging is enough. Before that, a finger still scrolls.
+  function hold(e, li, grip) {
+    if (e.button || e.target.closest('.x') || li.closest('.dragging')) return;
+    if (grip.contains(e.target)) return lift(e, li);
+    const start = { x: e.clientX, y: e.clientY };
+    let now = e;
+    const stop = () => {
+      clearTimeout(timer);
+      for (const [k, f] of [['pointermove', moved], ['pointerup', stop], ['pointercancel', stop]]) removeEventListener(k, f);
+      li.classList.remove('held');
+    };
+    const go = () => {
+      stop();
+      lift(now, li);
+    };
+    const moved = (ev) => {
+      now = ev;
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
+      if (e.pointerType === 'mouse') go();
+      else stop(); // scrolling
+    };
+    const timer = setTimeout(go, e.pointerType === 'mouse' ? 1e6 : 260);
+    addEventListener('pointermove', moved);
+    addEventListener('pointerup', stop);
+    addEventListener('pointercancel', stop);
+    li.classList.add('held');
+    return undefined;
+  }
+
+  // The row leaves the list and stays under the finger. The others glide out of
+  // its way, and the page scrolls along near its edges.
+  function lift(e, li) {
     e.preventDefault();
     const list = $('mineList');
-    const grip = e.currentTarget;
+    const box = $('controls');
     const before = [...list.children];
     let y = e.clientY;
+    let by = 0;
     let live = true;
-    grip.setPointerCapture(e.pointerId);
+    const grab = y - li.getBoundingClientRect().top;
+    li.classList.remove('held');
     li.classList.add('moving');
+    list.classList.add('dragging');
     haptic('press');
-    const box = $('controls');
-    // The others move around it: taking the row itself out would end the drag.
+
+    const swap = (n, put) => {
+      const was = n.offsetTop;
+      put();
+      animate(n, [{ transform: `translateY(${was - n.offsetTop}px)` }, { transform: 'none' }], { duration: 240 });
+      haptic('select');
+    };
     const place = () => {
-      const was = li.previousElementSibling;
-      for (let n = li.previousElementSibling; n && y < n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.previousElementSibling) li.after(n);
-      for (let n = li.nextElementSibling; n && y > n.getBoundingClientRect().top + n.offsetHeight / 2; n = li.nextElementSibling) li.before(n);
-      if (li.previousElementSibling !== was) haptic('select');
+      const middle = y - grab + li.offsetHeight / 2;
+      const top = list.getBoundingClientRect().top - list.offsetTop; // glides don't count here
+      const half = (n) => top + n.offsetTop + n.offsetHeight / 2;
+      // The others move around it: taking the row itself out would end the drag.
+      for (let n = li.previousElementSibling; n && middle < half(n); n = li.previousElementSibling) swap(n, () => li.after(n));
+      for (let n = li.nextElementSibling; n && middle > half(n); n = li.nextElementSibling) swap(n, () => li.before(n));
+      by = y - grab - (top + li.offsetTop);
+      li.style.transform = `translateY(${by}px) scale(1.03)`;
     };
     const tick = () => {
       if (!live) return;
       const { top, bottom } = box.getBoundingClientRect();
-      const by = y < top + 36 ? -7 : y > bottom - 36 ? 7 : 0;
+      const go = y < top + 44 ? -7 : y > bottom - 44 ? 7 : 0;
       const r = list.getBoundingClientRect();
-      if ((by < 0 && r.top < top + 36) || (by > 0 && r.bottom > bottom - 36)) box.scrollTop += by;
+      if ((go < 0 && r.top < top + 44) || (go > 0 && r.bottom > bottom - 44)) box.scrollTop += go;
       place();
       requestAnimationFrame(tick);
     };
     const moved = (ev) => { y = ev.clientY; };
+    const noTap = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
     const end = (ev) => {
       if (!live) return;
+      if (ev.type !== 'pointercancel') place();
       live = false;
-      grip.removeEventListener('pointermove', moved);
+      removeEventListener('pointermove', moved);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      setTimeout(() => removeEventListener('click', noTap, true), 60); // letting go is not a tap
+      const from = by;
+      li.style.transform = '';
       li.classList.remove('moving');
+      list.classList.remove('dragging');
       if (ev.type === 'pointercancel') {
         list.replaceChildren(...before);
         return;
       }
-      place();
       const next = li.nextElementSibling?.flight;
       const rest = flights().filter((x) => x !== li.flight);
       const to = next ? rest.indexOf(next) : rest.length;
       if (to !== flights().indexOf(li.flight)) move(li.flight, to);
+      // It settles into its place.
+      const row = [...list.children].find((x) => x.flight === li.flight);
+      if (row) animate(row, [{ transform: `translateY(${from}px) scale(1.03)` }, { transform: 'none' }], { duration: 320, easing: SPRING });
+      haptic('press');
     };
-    grip.addEventListener('pointermove', moved);
-    grip.addEventListener('pointerup', end, { once: true });
-    grip.addEventListener('pointercancel', end, { once: true });
+    addEventListener('pointermove', moved);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    addEventListener('click', noTap, true);
     requestAnimationFrame(tick);
   }
+
+  // No scrolling under a held row. Safari only listens if this was here before
+  // the finger came down.
+  $('mineList').addEventListener('touchmove', (e) => $('mineList').classList.contains('dragging') && e.preventDefault(), { passive: false });
+  $('mineList').addEventListener('contextmenu', (e) => e.preventDefault()); // Android's long press
 
   $('sortBtn').addEventListener('click', () => {
     const was = flights();
     change(sortByDate(was), { wait: 300 });
-    undo = was;
+    undo = { list: was, from: flights() };
     note('Sorted by date.', false, { label: 'Undo', run: () => {
-      if (undo) change(undo);
-      undo = null;
+      if (undo) change(undo.list);
       note('');
     } });
   });

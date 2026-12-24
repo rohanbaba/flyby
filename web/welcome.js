@@ -12,7 +12,11 @@ import { pageTheme } from './theme.js';
 export const welcoming = () => !$('welcome').hidden && !$('welcome').classList.contains('leaving');
 
 export function openWelcome() {
-  if (store.welcomed() || state.mine.length || !PHONE.matches) return;
+  if (store.welcomed() || !PHONE.matches) return;
+  if (state.mine.length) { // not new here
+    $('startAdd').textContent = 'Continue';
+    $('startImport').hidden = true;
+  }
   $('welcomeLogo').innerHTML = logoSvg('full');
   $('welcome').hidden = false;
   document.body.classList.add('welcoming');
@@ -21,8 +25,9 @@ export function openWelcome() {
 }
 
 export function leaveWelcome() {
-  if (!welcoming()) return;
+  if (!welcoming()) return false;
   store.setWelcomed();
+  state.t = 0; // the video starts, with the globe it already shows
   // The globe behind shrinks into its place as the video.
   const frame = $('frame');
   const a = frame.getBoundingClientRect();
@@ -39,4 +44,5 @@ export function leaveWelcome() {
   $('welcome').classList.add('leaving');
   setTimeout(() => ($('welcome').hidden = true), calm() ? 0 : 320);
   platform.barsFor?.(pageTheme());
+  return true;
 }

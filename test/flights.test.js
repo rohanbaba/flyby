@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { decodeText } from '../src/ingest/csv.js';
 import { autoTitle, filterFlights, flownDates, inDateOrder, makeFlight, mergeFlights, parseFlights, placeFlight, sortByDate, summarize, toRecord } from '../src/ingest/flights.js';
 
 const airports = JSON.parse(readFileSync(new URL('../data/generated/airports.json', import.meta.url)));
@@ -79,4 +80,35 @@ test('years, trips and titles', () => {
 test('a flight survives being saved and loaded', () => {
   const f = fly('BOM', 'DXB', '2026-01-01', { flight: '6E1451', trip: 'Work' });
   assert.deepEqual(makeFlight(JSON.parse(JSON.stringify(toRecord(f))), airports).flight, f);
+});
+
+test('the dates spreadsheets write', () => {
+  const dates = (list, options) => parseFlights(`date,from,to\n${list.map((d) => `${d},BOM,DXB`).join('\n')}\n`, airports, options);
+  for (const d of ['3/30/26', '30/3/26', '30-Mar-26', '30-Mar-2026', '30 Mar 2026']) assert.equal(dates([d]).flights[0].date, '2026-03-30', d);
+  // Nothing in the file says which number is the day: the device decides, and
+  // the result says that it was a guess.
+  assert.deepEqual([dates(['05/03/2026']).flights[0].date, dates(['05/03/2026']).guessed], ['2026-05-03', 'month']);
+  const day = dates(['05/03/2026'], { dayFirst: true });
+  assert.deepEqual([day.flights[0].date, day.guessed], ['2026-03-05', 'day']);
+  assert.equal(dates(['05/03/2026', '3/30/2026'], { dayFirst: true }).flights[0].date, '2026-03-30');
+  assert.equal(dates(['2026-03-05', '05/05/2026']).guessed, '');
+});
+
+test('canceled flights, however the file says it', () => {
+  const { flights, skipped } = parse('from,to,status,canceled\nBOM,DXB,Cancelled,\nBOM,DXB,,Canceled\nBOM,DXB,Landed,false\n');
+  assert.equal(flights.length, 1);
+  assert.deepEqual(skipped.map((s) => s.reason), ['canceled', 'canceled']);
+});
+
+test('airports written with their name', () => {
+  const [f] = parse('from,to\nMumbai / Chhatrapati Shivaji (BOM/VABB),Dubai (DXB)\n').flights;
+  assert.deepEqual([f.from, f.to], ['BOM', 'DXB']);
+});
+
+test('files in other encodings', () => {
+  const text = 'from,to,trip\nBOM,DXB,S\u00e3o Paulo\n';
+  const utf16 = new Uint8Array(Buffer.from(`\ufeff${text}`, 'utf16le'));
+  for (const bytes of [Buffer.from(text), Buffer.from(text, 'latin1'), utf16, utf16.buffer]) {
+    assert.equal(parse(decodeText(bytes)).flights[0].trip, 'S\u00e3o Paulo');
+  }
 });

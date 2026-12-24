@@ -2,7 +2,7 @@
 // plays it.
 import { autoTitle, describeSummary, summarize } from '../src/ingest/flights.js';
 import { frameSize } from '../src/scenes/formats.js';
-import { composite, destroy, getDuration, renderAt, setup } from '../src/scenes/main.js';
+import { composite, destroy, getDuration, getTimeline, renderAt, setup } from '../src/scenes/main.js';
 import { buildTimeline } from '../src/scenes/timeline.js';
 import { selectedFlights } from './filters.js';
 import { animate } from './motion.js';
@@ -10,6 +10,9 @@ import { $, state } from './state.js';
 
 function buildConfig(width, height) {
   const flights = selectedFlights();
+  hooks.built(flights);
+  const partly = state.mine.length && flights.length < state.mine.length;
+  $('mineShown').textContent = partly ? `, ${flights.length} in the video` : '';
   if (!flights.length) return null;
   const summary = summarize(flights);
   const auto = autoTitle(flights, $('trip').value);
@@ -27,12 +30,18 @@ function buildConfig(width, height) {
     summary,
     title: $('title').value.trim() || auto,
     subtitle: describeSummary(summary),
-    timeline: buildTimeline(flights, { maxDuration: +$('maxLen').value, speed: +state.speed, camera: state.camera }),
+    timeline: buildTimeline(flights, { maxDuration: 60, length: +state.length, speed: +state.speed, camera: state.camera }),
     landDots: state.landDots,
     world: state.world,
     assetBase: 'assets/earth',
   };
 }
+
+// Everything that decides what the video looks like, to tell whether it changed.
+export const version = () => JSON.stringify([
+  state.look, state.color, state.colors, state.theme, state.marker, state.format, state.camera, state.speed, state.length, state.show,
+  state.fileSize, $('quality').value, $('title').value.trim(), $('trip').value, selectedFlights(),
+]);
 
 let rebuildTimer = null;
 let building = Promise.resolve();
@@ -41,7 +50,10 @@ let rebuildPending = false; // an option changed while recording
 // Set by app.js, so this file needs to know nothing about the rest of the page.
 export const hooks = {
   changed() {}, // an option or a flight changed
-  loops: () => false, // start over at the end instead of stopping
+  greeting: () => false, // the first screen: the globe keeps turning
+  styling: () => false, // someone is changing how the video looks
+  tapped: () => false, // a tap on the video that did something else
+  built() {}, // called with the flights in the video, and how long it is
 };
 
 export function rebuild(delay = 120) {
@@ -76,7 +88,6 @@ function clearScene(message) {
   $('exportBtn').disabled = true;
   $('ig').hidden = true;
   $('time').textContent = '0:00 / 0:00';
-  $('lenNote').hidden = true;
 }
 
 // Phones preview at 720p to play smoothly; the video itself is made at the
@@ -118,6 +129,7 @@ async function doRebuild(quality = previewQuality()) {
   state.size = [w, h];
   $('frame').style.aspectRatio = `${w} / ${h}`;
   $('frame').style.setProperty('--ar', w / h);
+  $('frame').dataset.shape = state.format;
   const is = frame.getBoundingClientRect();
   if (was.width && Math.abs(was.width / was.height - is.width / is.height) > 0.01) {
     animate(frame, [{ width: `${was.width}px`, height: `${was.height}px` }, { width: `${is.width}px`, height: `${is.height}px` }], { duration: 460 });
@@ -146,17 +158,14 @@ async function doRebuild(quality = previewQuality()) {
   const seg = at >= 0 && config.timeline.segments[at];
   if (seg) state.t = seg.flyStart + (seg.flyEnd - seg.flyStart) * 0.5;
   state.t = Math.min(state.t, getDuration());
+  if (hooks.styling() && !state.ending) toFlights();
   showSize();
   fitStage();
   draw();
   fadePicture(picture);
   $('busy').hidden = true;
   $('exportBtn').disabled = false;
-  // Say so when the flights need more time than the chosen maximum.
-  const max = +$('maxLen').value;
-  const need = getDuration();
-  $('lenNote').hidden = need <= max + 0.5;
-  $('lenNote').textContent = `${config.flights.length} flights${state.speed === '1' ? '' : ` at ${state.speed}x speed`} need about ${Math.ceil(need - 0.01)} s, over the ${max} s maximum.`;
+  hooks.built(config.flights, getDuration());
 }
 
 // Scale the full-size canvases down to fit the preview box.
@@ -171,7 +180,7 @@ export function fitStage() {
   }
 }
 
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export function draw() {
   if (!state.ready) return;
   renderAt(state.t);
@@ -179,6 +188,23 @@ export function draw() {
   $('scrub').value = Math.round((state.t / d) * 1000);
   $('scrub').style.setProperty('--at', `${(state.t / d) * 100}%`);
   $('time').textContent = `${mmss(state.t)} / ${mmss(d)}`;
+}
+
+// Someone is changing the look or the text: show a flight under way, where
+// every change can be seen, instead of the title or the end.
+export function toFlights() {
+  const line = getTimeline();
+  if (!line?.segments.length || (state.t >= line.intro + 0.6 && state.t < line.flightsEnd - 0.4)) return;
+  const seg = line.segments[Math.floor((line.segments.length - 1) / 2)];
+  state.t = seg.flyStart + (seg.flyEnd - seg.flyStart) * 0.5;
+}
+// And for the closing summary, the end.
+export function toEnding() {
+  const line = getTimeline();
+  if (!line) return;
+  state.ending = true;
+  state.t = line.flightsEnd + 3.6;
+  setPlaying(false);
 }
 
 let last = 0;
@@ -189,21 +215,28 @@ function tick(now) {
   last = now;
   if (state.playing && state.ready && !state.exporting) {
     state.t += dt;
-    if (state.t >= getDuration()) {
-      if (hooks.loops()) state.t = 3;
-      else {
-        state.t = getDuration();
-        setPlaying(false);
-      }
+    const line = getTimeline();
+    if (hooks.styling() && !state.ending && state.t >= line.flightsEnd - 0.4) state.t = line.intro + 0.6;
+    if (state.t >= getDuration() && !hooks.greeting()) {
+      state.t = getDuration();
+      setPlaying(false);
     }
     draw();
   }
 }
 
+// The whole globe with every route lit up, slowly turning (the end of the
+// video, which can go on for as long as it takes).
+export function toGlobe() {
+  const line = getTimeline();
+  if (line) state.t = line.flightsEnd + 3.2;
+}
+
 export function setPlaying(on) {
   if (on && !state.ready) return; // nothing loaded yet
-  if (on && state.t >= getDuration() - 0.05) state.t = 0;
+  if (on && state.t >= getDuration() - 0.05 && !hooks.greeting()) state.t = 0;
   state.playing = on;
+  if (on) state.ending = false;
   $('playBtn').classList.toggle('playing', on);
 }
 
@@ -260,6 +293,7 @@ function showIg() {
 export function startPreview() {
   $('playBtn').addEventListener('click', () => setPlaying(!state.playing));
   $('tapBtn').addEventListener('click', () => {
+    if (hooks.tapped()) return;
     setPlaying(!state.playing);
     if (!state.ready) return;
     // Says what the tap did, for a moment.

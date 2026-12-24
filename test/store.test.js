@@ -80,3 +80,22 @@ test('a full or closed storage says so, and never breaks the page', async () => 
   await assert.rejects(store.saveFlights([A]));
   assert.doesNotThrow(() => store.saveStyle({ look: 'earth' }));
 });
+
+test('nothing is saved before the saved flights were read', async () => {
+  disk.set(KEY, JSON.stringify([A]));
+  const store = await open();
+  await assert.rejects(store.saveFlights([B]));
+  await store.loadFlights(any);
+  await store.saveFlights([A, B]);
+  assert.deepEqual(JSON.parse(disk.get(KEY)).flights, [A, B]);
+});
+
+test('delete all also forgets what could not be shown', async () => {
+  disk.set(KEY, JSON.stringify([A, { from: 'BOM', to: 'QQQ' }]));
+  disk.set(`${KEY}.damaged`, 'x');
+  const store = await open();
+  await store.loadFlights((r) => r.to !== 'QQQ');
+  store.forgetHidden();
+  await store.saveFlights([]);
+  assert.equal(disk.size, 0);
+});
