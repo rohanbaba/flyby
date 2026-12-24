@@ -9,6 +9,11 @@ export async function write(key, value) {
   else localStorage.setItem(key, value);
 }
 
+// Another tab saved something: use it, so this one doesn't overwrite it.
+export function onWrite(key, changed) {
+  addEventListener('storage', (e) => (e.key === key || e.key === null) && changed());
+}
+
 export const saveVideo = null;
 export const shareVideo = null;
 export const barsFor = null; // the browser colors its own bars
@@ -20,3 +25,6 @@ export const SAVED = 'Saved';
 // plan.js pick them up by themselves.
 export const account = null; // { panel(): elements for Settings }
 export const store = null; // see createPlan in plan.js
+
+// Files opened from another app. A website can't be opened with a file.
+export const onFile = null; // onFile((bytes, name) => {})

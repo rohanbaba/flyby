@@ -20,11 +20,13 @@ export const state = {
   theme: 'dark',
   marker: 'plane',
   format: 'reel',
-  camera: 'route',
+  camera: 'follow',
   speed: '1',
+  length: '', // seconds the video should last; empty: follows the speed
   show: { ...DEFAULT_SHOW },
   t: 0,
   playing: false,
+  ending: false, // looking at the closing summary while changing it
   ready: false,
   size: [1920, 1080],
   exporting: false,

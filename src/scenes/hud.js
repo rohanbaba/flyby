@@ -84,15 +84,19 @@ export function createHud(canvas, config, look, logo = null) {
     ctx.stroke();
     ctx.restore();
   }
+  // Letters as people see them: a flag or a family is one, not several.
+  const cutter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+  const letters = (str) => (cutter ? [...cutter.segment(str)].map((s) => s.segment) : [...str]);
   const charWidth = (ch, size) => (ch === '→' ? ARROW * size : ctx.measureText(ch).width);
 
   function measure(text, size, spacing = 0) {
     if (!spacing) return text.split('→').reduce((w, part, i) => w + (i ? ARROW * size : 0) + ctx.measureText(part).width, 0);
     let w = 0;
-    for (const ch of text) w += charWidth(ch, size);
-    return w + spacing * size * Math.max(0, [...text].length - 1);
+    const all = letters(text);
+    for (const ch of all) w += charWidth(ch, size);
+    return w + spacing * size * Math.max(0, all.length - 1);
   }
-  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0, shade: halo = shade }) {
+  function text(str, x, y, { size, weight = 400, family = FONTS.body, color = ink, alpha = 1, spacing = 0, align = 'left', shadow = 0, shade: halo = shade, edge = '' }) {
     if (!str || alpha <= 0.001) return 0;
     ctx.font = `${weight} ${size}px ${family}`;
     // The fade goes into the colors: Safari ignores globalAlpha on text that
@@ -105,15 +109,25 @@ export function createHud(canvas, config, look, logo = null) {
     ctx.shadowBlur = shadow * rem;
     const w = measure(str, size, spacing);
     let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    if (edge) {
+      // A rim in another color, for text that runs over light and dark.
+      ctx.strokeStyle = `rgba(${edge},${0.7 * a})`;
+      ctx.lineWidth = 0.26 * size;
+      ctx.lineJoin = 'round';
+    }
     if (!spacing) {
       ctx.textAlign = 'left';
+      if (edge) ctx.strokeText(str, cx, y);
       if (str === '→') drawArrow(cx, y, size, weight);
       else ctx.fillText(str, cx, y);
     } else {
       ctx.textAlign = 'left';
-      for (const ch of str) {
+      for (const ch of letters(str)) {
         if (ch === '→') drawArrow(cx, y, size, weight);
-        else ctx.fillText(ch, cx, y);
+        else {
+          if (edge) ctx.strokeText(ch, cx, y);
+          ctx.fillText(ch, cx, y);
+        }
         cx += charWidth(ch, size) + spacing * size;
       }
     }
@@ -218,7 +232,7 @@ export function createHud(canvas, config, look, logo = null) {
       let pl = found.get(code) || (!within && [...found.values()].find((q) => q.name === name && q.pos.angleTo(pos) < 0.025));
       if (!pl) {
         ctx.font = `500 ${LABEL}px ${FONTS.display}`;
-        pl = { name, pos, nameW: measure(name, LABEL), visits: 0, votes: 0, states: [], fits: [], runs: [] };
+        pl = { name, pos, nameW: measure(name, LABEL), visits: 0, votes: 0, east: 0, states: [], fits: [], runs: [] };
       }
       found.set(code, pl);
       ctx.font = `400 ${0.8 * rem}px ${FONTS.body}`;
@@ -247,6 +261,8 @@ export function createHud(canvas, config, look, logo = null) {
       ends.forEach((pl, k) => {
         pl.visits++;
         pl.votes += vote(arc, k ? 'to' : 'from');
+        const { fromAirport: a, toAirport: b } = arc.f;
+        pl.east += Math.sign(((b.lon - a.lon + 540) % 360) - 180) * (k ? -1 : 1);
       });
       for (const pl of new Set(found.values())) {
         // rank: who gets the spot when two names would overlap.
@@ -255,7 +271,12 @@ export function createHud(canvas, config, look, logo = null) {
       }
     });
     const all = [...new Set(found.values())];
-    for (const pl of all) pl.side = follow ? (pl.votes >= 0 ? 'below' : 'above') : pl.votes > 0 ? 'left' : 'right';
+    for (const pl of all) {
+      if (!follow) pl.side = pl.votes > 0 ? 'left' : 'right';
+      // Planes both above and below: the name goes beside its airport.
+      else if (Math.abs(pl.votes) < pl.visits * 0.5) pl.side = pl.east > 0 ? 'left' : 'right';
+      else pl.side = pl.votes > 0 ? 'below' : 'above';
+    }
 
     // Look ahead: where does each name fit, moment by moment?
     const steps = Math.ceil((timeline.flightsEnd - timeline.intro) / STEP);
@@ -307,7 +328,7 @@ export function createHud(canvas, config, look, logo = null) {
   function drawLabels(t, i, camera, live) {
     const seg = segs[i];
     const p = ease.inOutSine(span(t, seg.start, seg.start + Math.min(0.5, (seg.end - seg.start) * 0.36)));
-    const onDark = look.lightLabels ? { color: '#f4f7fb', shade: '0,0,0' } : {};
+    const onDark = look.lightLabels ? { color: '#f4f7fb', shade: '0,0,0', edge: '13,27,46' } : {}; // names can hang over the pale sky
     for (const pl of places) {
       const run = pl.runs.find((q) => t >= q.from && t <= q.to);
       if (!run) continue;

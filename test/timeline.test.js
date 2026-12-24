@@ -1,7 +1,8 @@
 // When things happen in the video, and how large it is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTimeline, flown } from '../src/scenes/timeline.js';
+import { buildTimeline, canLast, flown } from '../src/scenes/timeline.js';
+import { createFollowCamera, createRouteCamera } from '../src/scenes/camera.js';
 import { frameSize } from '../src/scenes/formats.js';
 import { LOOKS, resolveLook, contrast } from '../src/scenes/looks.js';
 
@@ -25,6 +26,49 @@ test('flights follow each other without gaps', () => {
 test('the maximum length holds while flights stay watchable', () => {
   assert.ok(buildTimeline(legs(23), { maxDuration: 60 }).duration <= 60.01);
   assert.ok(buildTimeline(legs(200), { maxDuration: 60 }).duration > 60); // never too fast to see
+});
+
+test('an exact length is kept, or left out when the flights cannot fill it', () => {
+  for (const n of [3, 7, 18]) {
+    for (const speed of [0.5, 2]) assert.ok(Math.abs(buildTimeline(legs(n), { length: 30, speed }).duration - 30) < 1e-9, `${n}`);
+  }
+  assert.equal(canLast(40, 30), false);
+  assert.equal(canLast(2, 90), false);
+  assert.equal(buildTimeline(legs(40), { length: 30 }).duration, buildTimeline(legs(40)).duration);
+});
+
+test('the follow camera comes closer for short flights, without a jump', () => {
+  const [lon, bom, goi, sfo] = [{ lat: 51, lon: 0 }, { lat: 19, lon: 73 }, { lat: 15, lon: 74 }, { lat: 37, lon: -122 }];
+  const trip = [[lon, bom, 7200], [bom, goi, 425], [goi, bom, 425], [bom, sfo, 13500]].map(([fromAirport, toAirport, km]) => ({ fromAirport, toAirport, km }));
+  const timeline = buildTimeline(trip, { camera: 'follow' });
+  const at = createFollowCamera({ flights: trip, timeline, opening: { lat: 20, lon: 0, dist: 6 }, closing: { lat: 20, lon: 40, dist: 5 }, aspect: 9 / 16, least: 0.5 });
+  const middle = (i) => at((timeline.segments[i].start + timeline.segments[i].end) / 2).dist - 1;
+  assert.ok(middle(1) < middle(0) * 0.6);
+  let was = at(0);
+  for (let t = 1 / 30; t < timeline.duration; t += 1 / 30) {
+    const now = at(t);
+    assert.ok(Math.abs(now.dist - was.dist) < 0.12, `distance at ${t.toFixed(2)}`);
+    assert.ok(now.p.angleTo(was.p) < 0.12, `place at ${t.toFixed(2)}`);
+    was = now;
+  }
+});
+
+test('the whole route camera is one smooth move that never stops or jumps', () => {
+  const [bom, del, sfo, jfk] = [{ lat: 19, lon: 73 }, { lat: 28, lon: 77 }, { lat: 37, lon: -122 }, { lat: 40, lon: -74 }];
+  const trip = [[bom, del, 1140], [del, bom, 1140], [bom, sfo, 13500], [jfk, del, 11700]].map(([fromAirport, toAirport, km]) => ({ fromAirport, toAirport, km }));
+  const timeline = buildTimeline(trip);
+  const at = createRouteCamera({ flights: trip, timeline, opening: { lat: 20, lon: 0, dist: 6 }, closing: { lat: 20, lon: 40, dist: 5 }, aspect: 9 / 16, least: 0.5 });
+  const deg = 180 / Math.PI;
+  let was = at(0);
+  let speed = null;
+  for (let t = 1 / 30; t < timeline.duration; t += 1 / 30) {
+    const now = at(t);
+    const move = was.p.clone().cross(now.p).multiplyScalar(30 * deg); // degrees per second
+    if (speed) assert.ok(move.distanceTo(speed) < 6, `a jolt at ${t.toFixed(2)}`);
+    assert.ok(Math.abs(now.dist - was.dist) < 0.12, `height at ${t.toFixed(2)}`);
+    speed = move;
+    was = now;
+  }
 });
 
 test('speed changes only the flights', () => {

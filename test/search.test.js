@@ -17,6 +17,24 @@ test('accents and local names are understood', () => {
   for (const [q, code] of Object.entries(wanted)) assert.equal(first(q), code, q);
 });
 
+test('other names, city codes and old names', () => {
+  const wanted = {
+    'new delhi': 'DEL', 'New Del': 'DEL', bombay: 'BOM', calcutta: 'CCU', madras: 'MAA', saigon: 'SGN', nyc: 'JFK', 'München': 'MUC', peking: 'PEK', kiev: 'KBP',
+    hawaii: 'HNL', 'chicago ohare': 'ORD', "chicago o'hare": 'ORD', 'washington dc': 'IAD', trivandrum: 'TRV', lon: 'LHR',
+  };
+  for (const [q, code] of Object.entries(wanted)) assert.equal(first(q), code, q);
+  assert.equal(searchAirports(airports, 'washington dc').some((h) => h.code === 'JPN'), false); // a heliport
+  assert.equal(first('jpn'), 'JPN'); // unless asked for
+});
+
+test('typing mistakes give a guess, not an answer', () => {
+  for (const [q, code] of Object.entries({ mumbay: 'BOM', londn: 'LHR', 'san francsico': 'SFO' })) {
+    const [hit] = searchAirports(airports, q);
+    assert.deepEqual([hit.code, hit.guess], [code, true], q);
+  }
+  assert.equal(searchAirports(airports, 'mumbai')[0].guess, undefined);
+});
+
 test('nonsense finds nothing', () => {
   assert.deepEqual(searchAirports(airports, 'zzzzqq'), []);
   assert.deepEqual(searchAirports(airports, '  '), []);

@@ -18,6 +18,7 @@ export const COLORS = {
       dim: '#8fa0b0', // quieter text
       accent: '#10d5ae', // links and selected things
       btn: '#10d5ae', // main buttons
+      lift: 'rgba(16,213,174,.26)', // the soft light around the video
       'on-btn': '#06231f', // text on main buttons
     },
   },
@@ -32,13 +33,24 @@ export const COLORS = {
       dim: '#566b78',
       accent: '#0b7566',
       btn: '#10d5ae',
+      lift: 'rgba(6,40,52,.3)', // a shadow, on a light page
       'on-btn': '#06231f',
     },
   },
 };
 
-// Behind the logo on the app icon: lighter in the middle, darker at the edge.
-export const APP_ICON = { inner: '#1a3247', outer: '#0b1420' };
+// The app icon (scripts/app-icon.mjs): what you see through the logo's window.
+// Colors run from top to bottom, as [how far down, color]. The shapes are the
+// logo's wing and horizon, drawn on past the window's edge: when the logo
+// changes, change them too.
+export const APP_ICON = {
+  sky: [[0, '#0bb39a'], [0.45, '#3fe0be'], [0.62, '#a6f6e2']],
+  sea: [[0.55, '#1b6fa3'], [1, '#0b3558']],
+  wing: [[0.52, '#ffffff'], [0.84, '#d9e6eb']],
+  shade: '#06283a', // under the wing
+  wingShape: 'M-300 622 Q-60 545 140 486 Q318 431 510 386 L554 325 Q559 319 576 319 L549 383 Q542 398 521 407 L379 477 L425 490 Q433 492 430 499 Q431 504 428 505 Q388 516 324 515 Q317 515 312 516 Q299 518 251 550 Q283 554 311 563 Q321 566 320 571 L320 577 Q321 583 316 584 Q273 600 195 602 L-300 640Z',
+  seaShape: 'M-600 640 L200 530 Q300 500 430 500 Q520 508 900 555 L1300 604 V1300 H-600Z',
+};
 
 const WINDOW = 'M140 486 C140 435 138 368 144 333 C159 220 246 166 376 166 C511 166 591 220 600 351 L598 519 C595 672 527 746 379 746 C264 747 195 717 161 630 C144 590 140 543 140 486Z';
 const Y = 'M952 391 Q945 370 968 370 H1008 Q1025 370 1031 389 L1072 499 L1113 387 Q1119 370 1135 370 H1162 Q1184 370 1176 391 L1085 621 Q1053 705 976 705 H965 Q945 705 945 685 V651 Q945 631 966 631 H980 Q1015 631 1027 598 L1029 594Z';

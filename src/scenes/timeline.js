@@ -7,6 +7,7 @@ export const DEFAULTS = {
   perFlight: 2.8, // ideal seconds per flight
   minPerFlight: 1.1, // never faster than this
   maxDuration: 90, // try to keep the whole video under this
+  length: 0, // exact seconds for the whole video, when the flights allow it
   speed: 1, // 2 = flights go twice as fast, 0.5 = half as fast
   camera: 'route', // 'route' frames each route, 'follow' travels with the plane
 };
@@ -40,6 +41,14 @@ function flightTimes(flights, i, start, end, follow) {
   return { follow: true, hop, flyStart: start + (gap > 0.03 ? hop * 0.5 : 0), flyEnd: end };
 }
 
+// Can this many flights fill exactly this many seconds? Not when they would
+// be too fast to see, or so slow that nothing seems to happen.
+const SLOWEST = 7; // seconds per flight
+export function canLast(n, seconds, o = DEFAULTS) {
+  const each = (seconds - o.intro - o.outro) / n;
+  return each >= o.minPerFlight && each <= SLOWEST;
+}
+
 export function buildTimeline(flights, options = {}) {
   const o = { ...DEFAULTS, ...options };
   const budget = Math.max(10, o.maxDuration - o.intro - o.outro);
@@ -53,10 +62,13 @@ export function buildTimeline(flights, options = {}) {
   // Speed is applied last, so it always changes the video, even when the
   // flights were squeezed to fit the maximum. The titles keep their timing.
 
+  const exact = o.length && canLast(n, o.length, o) ? o.length - o.intro - o.outro : 0;
+
   const segments = [];
   let t = o.intro;
   flights.forEach((f, i) => {
-    const d = Math.max(o.minPerFlight, (weights[i] / weightSum) * total) / o.speed;
+    const share = weights[i] / weightSum;
+    const d = exact ? share * exact : Math.max(o.minPerFlight, share * total) / o.speed;
     segments.push({ index: i, start: t, end: t + d, ...flightTimes(flights, i, t, t + d, o.camera === 'follow') });
     t += d;
   });

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as esbuild from 'esbuild';
 import { chromium } from 'playwright';
+import { decodeText } from '../ingest/csv.js';
 import { parseFlights, filterFlights, summarize, describeSummary, autoTitle, yearsOf } from '../ingest/flights.js';
 import { buildTimeline, CAMERAS, SPEED_RANGE } from '../scenes/timeline.js';
 import { LOOKS, LOOK_ALIASES, PALETTES, THEMES, COLOR_PARTS, partsFor, parseHex, resolveLook, needsDots, needsWorld } from '../scenes/looks.js';
@@ -157,7 +158,7 @@ if (args.units) {
 // ---- Data -----------------------------------------------------------------
 const airports = JSON.parse(await readFile(path.join(ROOT, 'data/generated/airports.json'), 'utf8'));
 if (!existsSync(args.input)) throw new Error(`Cannot find the input file "${args.input}"`);
-const { flights: all, skipped } = parseFlights(await readFile(args.input, 'utf8'), airports);
+const { flights: all, skipped } = parseFlights(decodeText(await readFile(args.input)), airports);
 for (const s of skipped) console.warn(`  skipped line ${s.line}: ${s.reason}`);
 if (args.year && !/^\d{4}$/.test(args.year)) throw new Error(`--year must look like 2026 (got "${args.year}")`);
 for (const k of ['from', 'to']) {

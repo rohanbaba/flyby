@@ -17,6 +17,7 @@ const ALIASES = {
   flight: ['flight', 'flight number', 'flight no', 'flight #', 'flight_number'],
   aircraft: ['aircraft type name', 'aircraft', 'aircraft type', 'plane'],
   canceled: ['canceled', 'cancelled'],
+  status: ['status', 'flight status'],
   divertedTo: ['diverted to'],
   trip: ['trip', 'trip name', 'tag'],
 };
@@ -42,33 +43,39 @@ function ymd(y, m, d) {
 }
 
 // Are dd/mm/yyyy style dates day-first? Decided once for the whole file, so
-// every row reads the same way: day-first if any first number is over 12,
-// otherwise month-first.
-function dayFirstFor(values) {
-  return values.some((v) => {
-    const m = (v || '').match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
-    return m && +m[1] > 12;
-  });
+// every row reads the same way: a number over 12 must be the day.
+// With nothing over 12 on either side, the usual order here decides (guessed).
+const SHORT = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/;
+function dayOrder(values, usual) {
+  const short = values.map((v) => (v || '').trim().match(SHORT)).filter(Boolean);
+  if (short.some((m) => +m[1] > 12)) return { dayFirst: true };
+  if (short.some((m) => +m[2] > 12)) return { dayFirst: false };
+  return { dayFirst: usual, guessed: short.some((m) => +m[1] !== +m[2]) };
 }
+const fullYear = (y) => (y.length > 2 ? +y : +y + (+y < 70 ? 2000 : 1900));
 
 // Accepts 2026-03-04, 2026-03-04T10:20, 2026/03/04, 04/03/2026 (order from
-// dayFirstFor), "4 Mar 2026", "March 4, 2026" and "Mar 4 2026". Never goes
+// dayOrder), 4-Mar-26, "4 Mar 2026", "March 4, 2026" and "Mar 4 2026". Never goes
 // through UTC, so the day is the same in every time zone.
 function parseDate(raw, dayFirst = false) {
   if (!raw) return null;
   raw = raw.trim();
   let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return ymd(+m[1], +m[2], +m[3]);
-  m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
-  if (m) return dayFirst ? ymd(+m[3], +m[2], +m[1]) : ymd(+m[3], +m[1], +m[2]);
+  m = raw.match(SHORT);
+  if (m) return dayFirst ? ymd(fullYear(m[3]), +m[2], +m[1]) : ymd(fullYear(m[3]), +m[1], +m[2]);
   const month = (w) => MONTH_NAMES.indexOf(w.slice(0, 3).toLowerCase()) + 1;
-  m = raw.match(/^(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})/); // 4 Mar 2026
-  if (m && month(m[2])) return ymd(+m[3], month(m[2]), +m[1]);
+  m = raw.match(/^(\d{1,2})[\s-]+([A-Za-z]{3,})\.?,?[\s-]+(\d{4}|\d{2})(?!\d)/); // 4 Mar 2026
+  if (m && month(m[2])) return ymd(fullYear(m[3]), month(m[2]), +m[1]);
   m = raw.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/); // March 4, 2026
   if (m && month(m[1])) return ymd(+m[3], month(m[1]), +m[2]);
   return null;
 }
 
+// "Mumbai / Chhatrapati Shivaji (BOM/VABB)" is BOM.
+const airportCode = (v) => (v || '').trim().toUpperCase().replace(/^.*\(([A-Z]{3,4})(?:\s*\/\s*[A-Z]{3,4})?\)$/, '$1');
+
+const canceled = (v) => /^cancel/i.test((v || '').trim());
 const truthy = (v) => /^(true|yes|y|1)$/i.test(v || '');
 
 // Airports are keyed by IATA code (BOM). ICAO codes (VABB) work too.
@@ -202,29 +209,31 @@ export function mergeFlights(existing, incoming) {
   return { flights: out, added };
 }
 
-export function parseFlights(csvText, airports) {
+// dayFirst: how 05/03/2026 is read when the file itself leaves it open. The
+// result's `guessed` says which order was assumed then: 'day' or 'month'.
+export function parseFlights(csvText, airports, { dayFirst: usual = false } = {}) {
   const rows = parseCsvObjects(csvText);
   if (!rows.length) throw new Error('That file has no flights in it. Is it empty, or only a header row?');
   const cols = columnMap(Object.keys(rows[0]));
   for (const need of ['from', 'to']) {
     if (!cols[need]) {
       throw new Error(
-        `Could not find a "${need}" column. Found columns: ${Object.keys(rows[0]).join(', ')}`,
+        `Could not find a "${need}" column. Found columns: ${Object.keys(rows[0]).join(', ').slice(0, 160)}`,
       );
     }
   }
-  const dayFirst = cols.date ? dayFirstFor(rows.map((r) => r[cols.date])) : false;
+  const { dayFirst, guessed } = dayOrder(cols.date ? rows.map((r) => r[cols.date]) : [], usual);
 
   const flights = [];
   const skipped = [];
   rows.forEach((r) => {
     const line = r.__line;
-    if (cols.canceled && truthy(r[cols.canceled])) return skipped.push({ line, reason: 'canceled' });
+    if ((cols.canceled && (truthy(r[cols.canceled]) || canceled(r[cols.canceled]))) || (cols.status && canceled(r[cols.status]))) return skipped.push({ line, reason: 'canceled' });
     const typed = (cols.date && r[cols.date] || '').trim(); // may be left out
     const date = parseDate(typed, dayFirst);
-    let from = (r[cols.from] || '').trim().toUpperCase();
-    let to = (r[cols.to] || '').trim().toUpperCase();
-    const diverted = cols.divertedTo && (r[cols.divertedTo] || '').trim().toUpperCase();
+    const from = airportCode(r[cols.from]);
+    let to = airportCode(r[cols.to]);
+    const diverted = cols.divertedTo && airportCode(r[cols.divertedTo]);
     if (diverted) to = diverted;
     if (typed && !date) return skipped.push({ line, reason: `unreadable date "${typed}"` });
     if (!from || !to) return skipped.push({ line, reason: `missing ${!from ? 'departure' : 'arrival'} airport` });
@@ -240,7 +249,7 @@ export function parseFlights(csvText, airports) {
     if (made.error) return skipped.push({ line, reason: made.error });
     flights.push(made.flight);
   });
-  return { flights: sortByDate(flights), skipped };
+  return { flights: sortByDate(flights), skipped, guessed: guessed ? (dayFirst ? 'day' : 'month') : '' };
 }
 
 export function distanceKm(a, b) {

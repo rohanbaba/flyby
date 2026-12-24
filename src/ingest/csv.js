@@ -3,6 +3,18 @@
 // The separator is detected from the header line: comma, semicolon (Excel in
 // much of Europe) or tab.
 
+// A file's bytes as text. Excel also saves UTF-16 and old Windows encodings.
+export function decodeText(bytes) {
+  const [a, b] = new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, Math.min(2, bytes.byteLength));
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (a === 0xfe && b === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 function detectSeparator(text) {
   const firstLine = text.slice(0, text.search(/\r|\n|$/));
   const count = (ch) => firstLine.split(ch).length - 1;

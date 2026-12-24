@@ -10,9 +10,9 @@ import { resolveLook } from './looks.js';
 import { loadLogoImage } from './brand.js';
 import { buildDotGlobe, buildRealisticGlobe } from './globe.js';
 import { buildOutlineGlobe, buildHologramGlobe, buildHexGlobe, buildMapGlobe, buildReliefGlobe } from './views.js';
-import { latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, lerpLon, clamp01 } from './geo.js';
+import { LOW, latLonToVec3, vec3ToLatLon, arcPoints, routeMidpoint, ease, span, lerp, clamp01 } from './geo.js';
 import { flown } from './timeline.js';
-import { createFollowCamera } from './follow.js';
+import { createFollowCamera, createRouteCamera } from './camera.js';
 import { createHud, FONTS } from './hud.js';
 import { createSmoothPasses } from './smooth.js';
 import { buildMarker, orientMarker } from './markers.js';
@@ -38,19 +38,20 @@ function glowTexture() {
 const solid = (look) => look.theme === 'light' || look.solid;
 const blendFor = (look) => (solid(look) ? THREE.NormalBlending : THREE.AdditiveBlending);
 
-function arcMaterial(look) {
+function arcMaterial(look, radius) {
   return new THREE.ShaderMaterial({
     defines: solid(look) ? { LIGHT: 1 } : {},
     uniforms: {
       uHead: { value: 0 },
       uActive: { value: 0 },
       uDim: { value: 0.22 },
+      uThin: { value: 0 }, // how much to take off the tube, so lines stay as thin from closer by
       uA: { value: new THREE.Color(look.arcStart) },
       uB: { value: new THREE.Color(look.arcEnd) },
     },
     vertexShader: /* glsl */ `
-      varying float vU;
-      void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      uniform float uThin; varying float vU;
+      void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position - normal * uThin, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform float uHead, uActive, uDim; uniform vec3 uA, uB; varying float vU;
       void main() {
@@ -103,17 +104,6 @@ function behindGlobe(cam, p) {
   if (disc <= 0) return false;
   const t = (-b - Math.sqrt(disc)) / (2 * a);
   return t > 0 && t < 0.999;
-}
-
-// Where the camera should be to frame one flight.
-function flightShot(f, aspect) {
-  const mid = routeMidpoint(f.fromAirport, f.toAirport);
-  const a = latLonToVec3(f.fromAirport.lat, f.fromAirport.lon);
-  const b = latLonToVec3(f.toAirport.lat, f.toAirport.lon);
-  const angle = a.angleTo(b);
-  let dist = 1.75 + 1.25 * angle + 0.35 * Math.sqrt(angle);
-  if (aspect < 1) dist *= 1.0 + 0.5 * (1 - aspect);
-  return { lat: mid.lat, lon: mid.lon, dist };
 }
 
 // Make sure the fonts used on the canvas are loaded before drawing. The text
@@ -172,7 +162,7 @@ async function build(config, container) {
 
   const size = [width, height];
   const globe = await {
-    realistic: () => buildRealisticGlobe(look, assetBase, pixelScale),
+    realistic: () => buildRealisticGlobe(look, assetBase, pixelScale, renderer),
     dots: () => buildDotGlobe(look, config.landDots, pixelScale),
     outline: () => buildOutlineGlobe(look, config, pixelScale, size),
     hologram: () => buildHologramGlobe(look, config, pixelScale, size),
@@ -190,7 +180,7 @@ async function build(config, container) {
   const arcs = flights.map((f) => {
     const { points, angle } = arcPoints(f.fromAirport, f.toAirport);
     const curve = new THREE.CatmullRomCurve3(points);
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 200, tubeRadius, 8, false), arcMaterial(look));
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 200, tubeRadius, 8, false), arcMaterial(look, tubeRadius));
     scene.add(mesh);
     const head = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(look.head), blending: blendFor(look), depthWrite: false, transparent: true }),
@@ -232,16 +222,17 @@ async function build(config, container) {
     e.firstSeen = Math.min(e.firstSeen, seg.start + (seg.end - seg.start) * 0.85);
   });
 
-  // Camera keyframes: one per flight, plus an opening and a closing shot.
-  const shots = flights.map((f) => flightShot(f, aspect));
+  // The camera: from an opening shot, over the flights, to a closing one.
+  const least = ['realistic', 'relief'].includes(look.globe) ? LOW.photo : LOW.drawn;
   const centroid = vec3ToLatLon(
     flights.reduce((acc, f) => acc.add(latLonToVec3(f.fromAirport.lat, f.fromAirport.lon)).add(latLonToVec3(f.toAirport.lat, f.toAirport.lon)), new THREE.Vector3()),
   );
   const far = aspect < 1 ? 4.9 : 4.3;
-  const opening = { lat: (shots[0]?.lat ?? 20) * 0.5 + 8, lon: (shots[0]?.lon ?? 0) - 55, dist: far + 1.6 };
+  const first = flights.length ? routeMidpoint(flights[0].fromAirport, flights[0].toAirport) : { lat: 20, lon: 0 };
+  const opening = { lat: first.lat * 0.5 + 8, lon: first.lon - 55, dist: far + 1.6 };
   const closing = { lat: centroid.lat * 0.6, lon: centroid.lon, dist: far };
 
-  const follow = timeline.camera === 'follow' && flights.length ? createFollowCamera({ flights, timeline, opening, closing, aspect }) : null;
+  const cameraAt = (timeline.camera === 'follow' ? createFollowCamera : createRouteCamera)({ flights, timeline, opening, closing, aspect, least });
 
   const smooth = createSmoothPasses(camera, width, height);
   const composer = new EffectComposer(renderer);
@@ -256,79 +247,26 @@ async function build(config, container) {
   const logo = await loadLogoImage(look.theme);
   const hud = createHud(hudCanvas, config, look, logo);
 
-  state = { renderer, scene, markerScene, camera, composer, smooth, globe, arcs, airportDots, shots, opening, closing, follow, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
+  state = { renderer, scene, markerScene, camera, composer, smooth, globe, arcs, airportDots, cameraAt, timeline, flights, hud, hudCanvas, aspect, pixelScale, tubeRadius, width, height };
   hud.plan(arcs, aimCamera);
   // Draw one frame so shaders compile before timing starts.
   renderAt(0);
 }
 
-// Camera position for time t, as {lat, lon, dist}.
-function cameraAt(t) {
-  const { shots, opening, closing, timeline } = state;
-  const segs = timeline.segments;
-  if (!segs.length) return opening;
-
-  if (t < timeline.intro) {
-    // Slow drift in from deep space toward the first flight.
-    const p = ease.inOutSine(span(t, 0, timeline.intro));
-    const start = { ...opening, dist: opening.dist + 2.5, lon: opening.lon - 25 };
-    return { lat: lerp(start.lat, opening.lat, p), lon: lerpLon(start.lon, opening.lon, p), dist: lerp(start.dist, opening.dist, p) };
-  }
-
-  const blend = (a, b, p, swoop) => {
-    const e = ease.inOutCubic(p);
-    const gap = latLonToVec3(a.lat, a.lon).angleTo(latLonToVec3(b.lat, b.lon));
-    // Pull back in the middle of long camera moves, like a crane shot.
-    const peak = Math.max(a.dist, b.dist) + swoop * gap;
-    const d = (1 - e) * (1 - e) * a.dist + 2 * e * (1 - e) * peak + e * e * b.dist;
-    return { lat: lerp(a.lat, b.lat, e), lon: lerpLon(a.lon, b.lon, e), dist: d };
-  };
-
-  if (t >= timeline.flightsEnd) {
-    const last = shots[shots.length - 1];
-    const p = span(t, timeline.flightsEnd, timeline.flightsEnd + 2.6);
-    const c = blend(last, closing, p, 0.4);
-    c.lon += (t - timeline.flightsEnd) * 3.5; // slow turn while the summary shows
-    return c;
-  }
-
-  const i = segs.findIndex((s) => t < s.end);
-  const seg = segs[i];
-  const prev = i === 0 ? opening : shots[i - 1];
-  const dur = seg.end - seg.start;
-  const moveTime = Math.min(dur * 0.42, 1.6);
-  const p = span(t, seg.start, seg.start + moveTime);
-  const c = blend(prev, shots[i], p, 0.55);
-  // Gentle drift so the frame never sits still.
-  const drift = (t - seg.start) / dur;
-  c.lon += drift * 2.0;
-  c.dist *= 1 - 0.04 * drift;
-  return c;
-}
-
 // Puts the 3D camera where it belongs at time t.
 function aimCamera(t) {
   const s = state;
-  const cam = s.follow ? s.follow(t) : cameraAt(t);
+  const cam = s.cameraAt(t);
   // Sit a little south of the target and look slightly above the surface,
   // so the curve of the Earth reads as a horizon.
   // Close shots aim right at the route; wide shots aim nearer the center.
   const closeness = clamp01((cam.dist - 1.7) / 2.2);
   const tilt = (s.aspect < 1 ? 14 : 18) * (0.45 + 0.55 * closeness);
   const lookR = lerp(0.95, 0.35, closeness);
-  let look;
-  if (s.follow) {
-    const a = THREE.MathUtils.degToRad(tilt);
-    s.camera.position.copy(cam.p).multiplyScalar(Math.cos(a)).addScaledVector(cam.up, -Math.sin(a)).multiplyScalar(cam.dist);
-    look = cam.p.clone().multiplyScalar(lookR);
-    s.camera.up.copy(cam.up);
-  } else {
-    const camLat = Math.max(-80, Math.min(80, cam.lat - tilt));
-    s.camera.position.copy(latLonToVec3(camLat, cam.lon, cam.dist));
-    look = latLonToVec3(cam.lat, cam.lon, lookR);
-    s.camera.up.set(0, 1, 0);
-  }
-  s.camera.lookAt(look);
+  const a = THREE.MathUtils.degToRad(tilt);
+  s.camera.position.copy(cam.p).multiplyScalar(Math.cos(a)).addScaledVector(cam.up, -Math.sin(a)).multiplyScalar(cam.dist);
+  s.camera.up.copy(cam.up);
+  s.camera.lookAt(cam.p.clone().multiplyScalar(lookR));
   s.camera.updateMatrixWorld(); // the labels are placed before the 3D view is drawn
   return s.camera;
 }
@@ -341,12 +279,15 @@ export function renderAt(t) {
   const segs = s.timeline.segments;
   const camDir = s.camera.position.clone().normalize();
   let active = null;
+  // Lines, dots and rings are part of the globe: from closer by they would grow.
+  const height = Math.min(1, Math.max(0.25, (s.camera.position.length() - 1) / 1.1));
 
   s.arcs.forEach((arc, i) => {
     const seg = segs[i];
     const { flyStart, flyEnd } = seg;
     const fly = flown(seg, t);
     const u = arc.mesh.material.uniforms;
+    u.uThin.value = s.tubeRadius * (1 - height);
     u.uHead.value = t < flyStart ? 0 : fly;
     // Bright while flying, settling to a calm glow afterwards.
     const settle = span(t, flyEnd, flyEnd + 1.2);
@@ -367,7 +308,7 @@ export function renderAt(t) {
         // Keep the marker a steady size on screen, and fade it in and out
         // at take-off and landing.
         const grow = Math.min(span(fly, 0, 0.08), 1 - span(fly, 0.92, 1));
-        orientMarker(arc.marker, pos, arc.curve.getTangentAt(at), 0.05 * camDist * (s.aspect < 1 ? 1.25 : 1) * (0.4 + 0.6 * grow));
+        orientMarker(arc.marker, pos, arc.curve.getTangentAt(at), 0.05 * camDist * (0.55 + 0.45 * Math.min(1, arc.angle / 0.4)) * (s.aspect < 1 ? 1.25 : 1) * (0.4 + 0.6 * grow));
         arc.head.scale.setScalar(0.03 * camDist);
         arc.head.position.copy(arc.curve.getPointAt(Math.max(at - 0.012, 0)));
       } else {
@@ -380,7 +321,7 @@ export function renderAt(t) {
       ring.material.opacity = p > 0 && p < 1 ? (1 - p) * 0.9 : 0;
       ring.scale.setScalar(0.005 + size * ease.outExpo(p));
     };
-    const ringSize = 0.025 + 0.03 * Math.min(1, arc.angle);
+    const ringSize = (0.025 + 0.03 * Math.min(1, arc.angle)) * height;
     pulse(arc.depRing, flyStart - 0.1, ringSize);
     pulse(arc.arrRing, flyEnd - 0.05, ringSize * 1.3);
 
@@ -388,6 +329,7 @@ export function renderAt(t) {
   });
 
   s.airportDots.forEach((d) => {
+    d.sprite.scale.setScalar(0.035 * height); // not larger from closer by
     const on = span(t, d.firstSeen, d.firstSeen + 0.4);
     const facing = d.sprite.position.clone().normalize().dot(camDir);
     d.sprite.material.opacity = on * clamp01(facing * 3);
@@ -416,6 +358,7 @@ export function destroy() {
       });
     });
   }
+  state.globe.dispose?.();
   state.composer.dispose?.();
   state.smooth.dispose();
   state.renderer.dispose();
@@ -426,5 +369,6 @@ export function destroy() {
 }
 
 export const getDuration = () => state?.timeline.duration ?? 0;
+export const getTimeline = () => state?.timeline ?? null;
 
 if (typeof window !== 'undefined') window.flyby = { setup, renderAt, composite, destroy };

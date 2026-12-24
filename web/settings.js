@@ -2,7 +2,7 @@
 // place for an account and a paid plan: those parts show once the platform
 // offers them (see plan.js).
 import { closeDialog } from './dialog.js';
-import { pullDown, slidingThumb } from './motion.js';
+import { GLIDE, animate, pullDown, slidingThumb } from './motion.js';
 import * as platform from './platform.js';
 import { plan } from './controls.js';
 import { PHONE } from './sheet.js';
@@ -29,7 +29,26 @@ function planCard() {
   return card;
 }
 
-export function setupSettings() {
+// Shows a page of the site over Settings. Leaving for it would throw away a
+// video that isn't saved yet.
+async function showPage(link) {
+  const box = $('page');
+  try {
+    const res = await fetch(link.href);
+    if (!res.ok) throw new Error(res.status);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('.doc');
+    $('pageTitle').textContent = doc.querySelector('h1').textContent;
+    doc.querySelectorAll('h1, .back').forEach((e) => e.remove());
+    doc.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener'; });
+    $('pageBody').replaceChildren(...doc.childNodes);
+    box.showModal();
+    $('pageBody').scrollTop = 0;
+  } catch {
+    location.href = link.href;
+  }
+}
+
+export function setupSettings({ tour }) {
   const box = $('settings');
   const show = () => {
     for (const p of PARTS) {
@@ -50,11 +69,24 @@ export function setupSettings() {
     chooseTheme(b.dataset.v, b, show);
   });
   $('settingsBtn').addEventListener('click', () => {
+    animate($('settingsBtn').querySelector('svg'), [{ transform: 'rotate(0)' }, { transform: 'rotate(240deg)' }], { duration: 900, easing: GLIDE });
     show();
     box.showModal();
   });
+  $('tourBtn').addEventListener('click', () => {
+    closeDialog(box);
+    box.addEventListener('close', tour, { once: true });
+  });
   $('settingsClose').addEventListener('click', () => closeDialog(box));
   pullDown($('settingsHead'), box, { when: () => PHONE.matches, close: (by) => closeDialog(box, '', by) });
+  for (const a of box.querySelectorAll('a[data-page]')) {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      showPage(a);
+    });
+  }
+  $('pageClose').addEventListener('click', () => closeDialog($('page')));
+  pullDown($('pageHead'), $('page'), { when: () => PHONE.matches, close: (by) => closeDialog($('page'), '', by) });
   plan.onChange(show);
   $('version').textContent = `Flyby ${__VERSION__}`;
 }

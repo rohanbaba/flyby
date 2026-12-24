@@ -4,6 +4,7 @@ import * as platform from './platform.js';
 
 // ---- flights: precious, so nothing here is ever thrown away silently --------
 const FLIGHTS = 'flyby.flights';
+const DAMAGED = `${FLIGHTS}.damaged`;
 const VERSION = 1;
 
 // Turns data from an older version into the next one: upgrades[n] makes n + 1.
@@ -29,26 +30,33 @@ export function readFlights(text) {
 export const writeFlights = (flights) => JSON.stringify({ version: VERSION, flights });
 
 let aside = []; // saved flights this version can't show, kept for one that can
-let locked = false; // saved by a newer Flyby: leave it alone
+// Nothing may be saved until the saved flights were read, or they would be
+// replaced. Stays on for data this version must leave alone.
+let locked = true;
 
 // Your saved flights. usable() says whether one can be shown.
 export async function loadFlights(usable) {
+  locked = true;
   let text = null;
   try {
     text = await platform.read(FLIGHTS);
   } catch {
-    locked = true; // reading failed, so writing could replace good data
     return { records: [], problem: 'Your saved flights could not be read. Close Flyby and open it again.' };
   }
   const { flights, newer, broken } = readFlights(text);
   if (newer) {
-    locked = true;
     return { records: [], problem: 'Your flights were saved by a newer Flyby. Update this one to see them.' };
   }
   if (broken) {
-    await platform.write(`${FLIGHTS}.damaged`, text).catch(() => {});
+    try {
+      await platform.write(DAMAGED, text);
+    } catch {
+      return { records: [], problem: 'Your saved flights are damaged and could not be opened. New ones cannot be saved, because this device is full.' };
+    }
+    locked = false;
     return { records: [], problem: 'Your saved flights are damaged and could not be opened. A copy was kept on this device.' };
   }
+  locked = false;
   const good = flights.filter((r) => r && usable(r));
   aside = flights.filter((r) => !good.includes(r));
   const n = aside.length;
@@ -64,6 +72,16 @@ export function saveFlights(records) {
   saving = saving.catch(() => {}).then(() => platform.write(FLIGHTS, text));
   return saving;
 }
+
+// "Delete all" means all: also what could not be shown.
+export function forgetHidden() {
+  if (locked) return;
+  aside = [];
+  platform.write(DAMAGED, null).catch(() => {});
+}
+
+// Calls back when another tab of the website changed the saved flights.
+export const onChangedElsewhere = (changed) => platform.onWrite?.(FLIGHTS, changed);
 
 // ---- small choices: nice to have back, no harm when gone ---------------------
 // In a private window these can fail; the choice then lasts until it closes.
@@ -91,5 +109,6 @@ export function loadStyle() {
 }
 export const saveStyle = (style) => set('flyby.style', JSON.stringify(style));
 export const saveTheme = (theme) => set('flyby.theme', theme); // read in index.html, before the page shows
-export const welcomed = () => get('flyby.welcomed') === '1';
-export const setWelcomed = () => set('flyby.welcomed', '1');
+const WELCOME = '2'; // a new number shows the first screen once more
+export const welcomed = () => get('flyby.welcomed') === WELCOME;
+export const setWelcomed = () => set('flyby.welcomed', WELCOME);
