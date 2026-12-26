@@ -14,6 +14,9 @@ Flyby turns your flight history into a video on a 3D globe.
 &nbsp;·&nbsp; [Command line](docs/command-line.md)
 &nbsp;·&nbsp; [How it works](#how-it-works)
 
+[![tests](https://github.com/rohanbaba/flyby/actions/workflows/tests.yml/badge.svg)](https://github.com/rohanbaba/flyby/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 <img src="docs/images/film.webp" alt="A Flyby video: a plane draws a glowing route from Mumbai to Dubai and on to London over a turning Earth" width="840">
 
 </div>
