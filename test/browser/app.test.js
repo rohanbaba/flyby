@@ -15,7 +15,8 @@ for (const [name, engine, options] of [
   ['chrome', chromium, { args: ['--use-angle=metal', '--ignore-gpu-blocklist'] }],
   ['safari', webkit, {}],
 ]) {
-  describe(name, { concurrency: 3 }, () => {
+  // One at a time on GitHub: its virtual Macs drop the graphics when several globes run at once.
+  describe(name, { concurrency: process.env.CI ? 1 : 3 }, () => {
     let browser;
     before(async () => { browser = await engine.launch(options); });
     after(() => browser.close());
